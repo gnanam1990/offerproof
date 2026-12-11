@@ -231,6 +231,43 @@ export function createRepositories(db: Database) {
         );
       },
     },
+    graphRuns: {
+      /** The newest valid run for this graph and input, or null. Its output goes when its case is deleted. */
+      findValid(graphId: string, inputDigest: string): { requestId: string | null; output: unknown } | null {
+        const row = db
+          .prepare(
+            'SELECT request_id, output_json FROM graph_runs WHERE graph_id = ? AND input_digest = ? AND valid = 1 ORDER BY at DESC, id DESC LIMIT 1',
+          )
+          .get(graphId, inputDigest);
+        if (!row) return null;
+        return { requestId: textOrNull(row.request_id), output: JSON.parse(String(row.output_json)) as unknown };
+      },
+      record(input: {
+        id: string;
+        graphId: string;
+        inputDigest: string;
+        requestId: string | null;
+        output: unknown;
+        valid: boolean;
+        latencyMs: number;
+        at: string;
+        caseId: string | null;
+      }): void {
+        db.prepare(
+          'INSERT INTO graph_runs (id, graph_id, input_digest, request_id, output_json, valid, latency_ms, at, case_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        ).run(
+          input.id,
+          input.graphId,
+          input.inputDigest,
+          input.requestId,
+          input.output === null || input.output === undefined ? null : JSON.stringify(input.output),
+          input.valid ? 1 : 0,
+          Math.round(input.latencyMs),
+          input.at,
+          input.caseId,
+        );
+      },
+    },
     lookups: {
       /** The database refuses this insert when the claim is about a person and no live consent covers it. */
       insert(input: {
