@@ -261,15 +261,16 @@ export function redact(input: string): RedactionResult {
         // rest must be all there is on that line, or the number must already be in groups (and the label say
         // "number" or the groups be short) with three or more digits coming: "4 January" is not part of it.
         // An amount on the next line ("125,000 per annum") is not the rest of the number.
-        // Only once the number is complete: a short start is still taken whole.
-        if (
-          total >= 6 &&
-          taken === groups.length - 1 &&
-          after === ',' &&
-          /\d/.test(all[offset + whole.length + 1] ?? '')
-        )
-          break;
-        const column = parts[1] === '\n' && digitsOnlyLine(taken) && size(next) <= widest; // one group per line
+        // Only once the number is complete, and only when what follows reads as an amount: "125,000".
+        const rest = all.slice(offset + whole.length, offset + whole.length + 5);
+        if (total >= 6 && taken === groups.length - 1 && size(next) <= 3 && /^,\d{2,3}(?!\d)/.test(rest)) break;
+        // A further wrap in a column: one group per line, or lines as full as the first one.
+        let lineStart = taken - 1;
+        while (lineStart > 0 && parts[lineStart * 2 - 1] !== '\n') lineStart -= 1;
+        let firstLine = 1;
+        while (firstLine < groups.length && parts[firstLine * 2 - 1] !== '\n') firstLine += 1;
+        const fullLines = lineStart > 0 && firstLine >= 2 && taken - lineStart >= firstLine;
+        const column = (parts[1] === '\n' || fullLines) && digitsOnlyLine(taken) && size(next) <= widest;
         const more = total < 6 || (startedShort && column);
         const wraps = more || digitsOnlyLine(taken) || ((numbered || startedShort) && taken >= 2 && size(next) >= 3);
         // A second wrap only while the number is still incomplete, or in a column one group wide.

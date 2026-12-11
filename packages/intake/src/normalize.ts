@@ -10,9 +10,9 @@ const CONTROL = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/g;
 
 const CHUNK = 1024;
 /** Characters that attach to the one before them: marks, Hangul vowels and finals. A cut should not fall before one.
- * The compatibility and halfwidth vowels are included because NFKC turns them into the attaching kind. */
+ * The compatibility and halfwidth vowels and final-only consonants are included because NFKC turns them into the attaching kind. */
 const ATTACHES =
-  /^[\p{M}\u1160-\u11ff\ud7b0-\ud7ff\u314f-\u3163\u3187-\u318e\uffc2-\uffdc\u{16d63}\u{16d67}-\u{16d6a}]$/u;
+  /^[\p{M}\u1160-\u11ff\ud7b0-\ud7ff\u3133\u3135\u3136\u313a-\u313f\u314f-\u3163\u3187-\u318e\uffa3\uffa5\uffa6\uffaa-\uffaf\uffc2-\uffdc\u{16d63}\u{16d67}-\u{16d6a}]$/u;
 /** True when a cut at `index` would separate a character from one that attaches to it, or split a pair. */
 function attachesAt(text: string, index: number): boolean {
   const unit = text.charCodeAt(index);

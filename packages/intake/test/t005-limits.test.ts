@@ -186,6 +186,17 @@ test('a long run of compatibility jamo with no ASCII gives the same text as the 
   expect(normalizeText(normalizeText(long))).toBe(normalizeText(long));
 });
 
+test('final-only compatibility consonants and Kirat Rai vowel signs stay with the letter before them', () => {
+  for (const long of [
+    '네ㄳㅋ'.repeat(400),
+    '\u{16d43}\u{16d67}\u{16d67}'.repeat(700),
+    '中'.repeat(1023) + '가ㄳ' + '中'.repeat(1100),
+  ]) {
+    expect(normalizeText(long)).toBe(long.normalize('NFKC'));
+    expect(normalizeText(normalizeText(long))).toBe(normalizeText(long));
+  }
+});
+
 test('a cut never falls before a character that attaches, whatever its form', () => {
   for (const tail of ['ㄱㅏ', '\u0301\u{1d165}', '\u{1d400}\u0301', 'ﾡￂ']) {
     const long = '中'.repeat(1023) + tail + '中'.repeat(1100);

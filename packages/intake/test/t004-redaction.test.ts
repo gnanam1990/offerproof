@@ -473,3 +473,21 @@ describe('follow-ups after the merge review', () => {
     );
   });
 });
+
+describe('follow-ups from the review of the follow-ups', () => {
+  test.each([
+    'Account number: 1234 5678\n9012 3456\n7890 1234',
+    'A/C No: 5010 0123\n4567 8901\n2345',
+    'Account number\n123 456 789\n012 345 678\n901 234 567',
+  ])('a number wrapped over three full lines is taken whole: %j', (input) => {
+    expect(redact(input).text).not.toMatch(/\d{3}/);
+  });
+  test('a comma after a wrapped group keeps it only when an amount follows', () => {
+    expect(redact('Account number: 1234 5678\n9012,5').text).not.toContain('9012');
+    expect(redact('Account number: 1234 5678\n9012,12 MG Road').text).not.toContain('9012');
+    expect(redact('Account: 1234 5678\n1,25,000 per annum').text).toContain('1,25,000');
+  });
+  test('a labelled card with a year and a security code after it is taken', () => {
+    expect(redact('card 4000 0000 0000 0200 2027 123').text).not.toContain('0200');
+  });
+});
