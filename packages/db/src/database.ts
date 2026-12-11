@@ -22,6 +22,7 @@ export function inTransaction<T>(db: Database, work: () => T): T {
   db.exec('BEGIN IMMEDIATE');
   try {
     const result = work();
+    if (result instanceof Promise) throw new Error('A transaction cannot wait: the work must be synchronous');
     db.exec('COMMIT');
     return result;
   } catch (error) {
@@ -32,11 +33,60 @@ export function inTransaction<T>(db: Database, work: () => T): T {
 }
 
 const MIGRATION_NAME = /^(\d{4})_[a-z0-9_]+\.sql$/;
-/** A statement that starts or ends a transaction; a trigger body's BEGIN and RAISE(ROLLBACK) do not match. */
-const OWN_TRANSACTION = /(^|;)\s*(BEGIN|COMMIT|ROLLBACK|SAVEPOINT|RELEASE|END\s+TRANSACTION)\b/i;
+const TRANSACTION_WORDS = new Set(['BEGIN', 'COMMIT', 'END', 'ROLLBACK', 'SAVEPOINT', 'RELEASE']);
 
-/** Line endings must not change a migration's identity: a Windows checkout may rewrite them. */
-const normalize = (sql: string): string => sql.replace(/\r\n?/g, '\n');
+/**
+ * True when a top-level statement of the script starts or ends a transaction. Reads the SQL token by token, so
+ * string literals, quoted names and comments are skipped, and the BEGIN … END of a trigger body (with any
+ * CASE … END inside it) is not mistaken for transaction control.
+ */
+export function controlsTransaction(sql: string): boolean {
+  let first: string | null = null; // first word of the current top-level statement
+  let sawTrigger = false;
+  let inTriggerBody = false;
+  let caseDepth = 0;
+  let i = 0;
+  const skipTo = (end: string, from: number): number => {
+    const at = sql.indexOf(end, from);
+    return at === -1 ? sql.length : at + end.length;
+  };
+  while (i < sql.length) {
+    const ch = sql[i] as string;
+    if (ch === '-' && sql[i + 1] === '-') i = skipTo('\n', i);
+    else if (ch === '/' && sql[i + 1] === '*') i = skipTo('*/', i + 2);
+    else if (ch === "'" || ch === '"' || ch === '`') {
+      // A doubled quote inside the literal is an escaped quote, and reads as two literals back to back.
+      i = skipTo(ch, i + 1);
+    } else if (ch === '[') i = skipTo(']', i + 1);
+    else if (ch === ';') {
+      if (!inTriggerBody) {
+        first = null;
+        sawTrigger = false;
+      }
+      i += 1;
+    } else if (/[A-Za-z_]/.test(ch)) {
+      let end = i + 1;
+      while (end < sql.length && /[A-Za-z0-9_]/.test(sql[end] as string)) end += 1;
+      const word = sql.slice(i, end).toUpperCase();
+      i = end;
+      if (inTriggerBody) {
+        if (word === 'CASE') caseDepth += 1;
+        else if (word === 'END') {
+          if (caseDepth > 0) caseDepth -= 1;
+          else inTriggerBody = false;
+        }
+      } else if (first === null) {
+        if (TRANSACTION_WORDS.has(word)) return true;
+        first = word;
+      } else if (first === 'CREATE' && word === 'TRIGGER') sawTrigger = true;
+      else if (sawTrigger && word === 'BEGIN') inTriggerBody = true;
+    } else i += 1;
+  }
+  return false;
+}
+
+/** Line endings and a byte-order mark must not change a migration's identity: an editor or a checkout may add them. */
+const normalize = (sql: string): string => sql.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
 
 function readMigrations(dir: string): { name: string; sql: string; checksum: string }[] {
   const names = readdirSync(dir)
@@ -50,7 +100,7 @@ function readMigrations(dir: string): { name: string; sql: string; checksum: str
     if (numbers.has(number)) throw new Error(`Two migration files share the number ${number}`);
     numbers.add(number);
     const sql = normalize(readFileSync(path.join(dir, name), 'utf8'));
-    if (OWN_TRANSACTION.test(sql.replace(/--[^\n]*/g, '')))
+    if (controlsTransaction(sql))
       throw new Error(`Migration ${name} must not start or end a transaction: the runner does that`);
     return { name, sql, checksum: createHash('sha256').update(sql).digest('hex') };
   });

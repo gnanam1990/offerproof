@@ -1,11 +1,12 @@
 -- First schema. Rules that protect consent and money live here as constraints and triggers, so they hold for
--- every statement a connection can run, including INSERT OR REPLACE and UPDATE OR REPLACE. Out of scope: a
--- connection that turns foreign keys off, drops a trigger or edits the schema.
+-- every statement a connection can run, including INSERT OR REPLACE and UPDATE OR REPLACE. Tables have no rowid,
+-- so the primary key is the only key a statement can name. Out of scope: a connection that turns foreign keys or
+-- check constraints off, drops a trigger or edits the schema.
 
 CREATE TABLE claim_types (
   type TEXT PRIMARY KEY,
   person_related INTEGER NOT NULL CHECK (person_related IN (0, 1))
-) STRICT;
+) STRICT, WITHOUT ROWID;
 
 INSERT INTO claim_types (type, person_related) VALUES
   ('COMPANY_EXISTS', 0),
@@ -55,7 +56,7 @@ CREATE TABLE cases (
   created_at TEXT NOT NULL,
   deleted_at TEXT,
   CHECK (spent_cents <= cap_cents)
-) STRICT;
+) STRICT, WITHOUT ROWID;
 CREATE INDEX cases_owner ON cases (owner_id);
 
 CREATE TRIGGER cases_insert_is_new BEFORE INSERT ON cases
@@ -68,6 +69,12 @@ CREATE TRIGGER cases_keep_id BEFORE UPDATE OF id ON cases
 WHEN NEW.id IS NOT OLD.id
 BEGIN
   SELECT RAISE(ABORT, 'a case cannot change its id');
+END;
+
+-- Deleting a case is a state, not a missing row: the row stays so nothing can be inserted again under its id.
+CREATE TRIGGER cases_are_kept BEFORE DELETE ON cases
+BEGIN
+  SELECT RAISE(ABORT, 'a case row is never deleted');
 END;
 
 CREATE TRIGGER cases_follow_the_state_machine BEFORE UPDATE OF state ON cases
@@ -88,7 +95,10 @@ END;
 -- The cap is what the owner approved. It cannot move once the case is running.
 CREATE TRIGGER cases_cap_is_fixed_once_running BEFORE UPDATE OF cap_cents ON cases
 WHEN NEW.cap_cents IS NOT OLD.cap_cents
-  AND OLD.state NOT IN ('DRAFT', 'EXTRACTED', 'PLANNED', 'AWAITING_APPROVAL')
+  AND (
+    OLD.state NOT IN ('DRAFT', 'EXTRACTED', 'PLANNED', 'AWAITING_APPROVAL')
+    OR NEW.state NOT IN ('DRAFT', 'EXTRACTED', 'PLANNED', 'AWAITING_APPROVAL')
+  )
 BEGIN
   SELECT RAISE(ABORT, 'the cap cannot change after approval');
 END;
@@ -105,7 +115,7 @@ CREATE TABLE consents (
   text_version TEXT NOT NULL,
   accepted_at TEXT NOT NULL CHECK (length(accepted_at) > 0),
   revoked_at TEXT CHECK (revoked_at IS NULL OR length(revoked_at) > 0)
-) STRICT;
+) STRICT, WITHOUT ROWID;
 CREATE INDEX consents_case ON consents (case_id);
 
 CREATE TRIGGER consents_insert_is_new BEFORE INSERT ON consents
@@ -157,8 +167,9 @@ CREATE TABLE claims (
   ),
   verdict TEXT CHECK (verdict IN ('SUPPORTED', 'CONTRADICTED', 'UNVERIFIABLE', 'NOT_CHECKED')),
   verdict_rule TEXT,
-  verdict_at TEXT
-) STRICT;
+  verdict_at TEXT,
+  CHECK (verdict IS NULL OR verdict = state)
+) STRICT, WITHOUT ROWID;
 CREATE INDEX claims_case ON claims (case_id);
 
 CREATE TRIGGER claims_insert_is_new BEFORE INSERT ON claims
@@ -172,6 +183,11 @@ CREATE TRIGGER claims_keep_identity BEFORE UPDATE ON claims
 WHEN NEW.id IS NOT OLD.id OR NEW.type IS NOT OLD.type OR NEW.case_id IS NOT OLD.case_id
 BEGIN
   SELECT RAISE(ABORT, 'a claim cannot change its id, its type or its case');
+END;
+
+CREATE TRIGGER claims_are_kept BEFORE DELETE ON claims
+BEGIN
+  SELECT RAISE(ABORT, 'a claim row is never deleted');
 END;
 
 CREATE TRIGGER claims_follow_the_state_machine BEFORE UPDATE OF state ON claims
@@ -191,7 +207,7 @@ CREATE TABLE plans (
   proposed_json TEXT NOT NULL CHECK (json_valid(proposed_json)),
   approved_json TEXT NOT NULL CHECK (json_valid(approved_json)),
   est_cents INTEGER NOT NULL CHECK (est_cents >= 0)
-) STRICT;
+) STRICT, WITHOUT ROWID;
 
 -- ---------------------------------------------------------------------------------------------------------
 -- Lookups
@@ -209,7 +225,7 @@ CREATE TABLE lookups (
   created_at TEXT NOT NULL,
   started_at TEXT,
   finished_at TEXT
-) STRICT;
+) STRICT, WITHOUT ROWID;
 CREATE INDEX lookups_claim ON lookups (claim_id);
 
 CREATE TRIGGER lookups_insert_is_new BEFORE INSERT ON lookups
@@ -270,6 +286,11 @@ BEGIN
   SELECT RAISE(ABORT, 'a lookup cannot change its id or move to another claim');
 END;
 
+CREATE TRIGGER lookups_are_kept BEFORE DELETE ON lookups
+BEGIN
+  SELECT RAISE(ABORT, 'a lookup row is never deleted');
+END;
+
 -- SENT is entered once and has no way back, so a lookup is sent at most one time.
 CREATE TRIGGER lookups_follow_the_state_machine BEFORE UPDATE OF state ON lookups
 WHEN NEW.state IS NOT OLD.state
@@ -298,7 +319,7 @@ CREATE TABLE ledger (
   payment_source TEXT,
   receipt_digest TEXT,
   at TEXT NOT NULL
-) STRICT;
+) STRICT, WITHOUT ROWID;
 CREATE UNIQUE INDEX ledger_one_entry_of_each_kind_per_lookup ON ledger (lookup_id, kind);
 CREATE UNIQUE INDEX ledger_key_once_per_kind ON ledger (idempotency_key, kind);
 CREATE INDEX ledger_case ON ledger (case_id);
@@ -307,7 +328,6 @@ CREATE INDEX ledger_case ON ledger (case_id);
 CREATE TRIGGER ledger_insert_is_new BEFORE INSERT ON ledger
 WHEN EXISTS (SELECT 1 FROM ledger WHERE id = NEW.id)
   OR EXISTS (SELECT 1 FROM ledger WHERE lookup_id = NEW.lookup_id AND kind = NEW.kind)
-  OR EXISTS (SELECT 1 FROM ledger WHERE idempotency_key = NEW.idempotency_key AND kind = NEW.kind)
 BEGIN
   SELECT RAISE(ABORT, 'this ledger entry already exists');
 END;
@@ -367,6 +387,22 @@ BEGIN
   SELECT RAISE(ABORT, 'this reserve would pass the cap of the case');
 END;
 
+-- Money is captured only for a lookup that was sent, and released only for one that is not in flight. Without
+-- the second rule a release during the call would free room under the cap while the money can still be taken.
+CREATE TRIGGER ledger_capture_only_after_send BEFORE INSERT ON ledger
+WHEN NEW.kind = 'CAPTURE'
+  AND (SELECT state FROM lookups WHERE id = NEW.lookup_id) NOT IN ('SENT', 'OK', 'SOURCE_ERROR', 'UNKNOWN')
+BEGIN
+  SELECT RAISE(ABORT, 'money is captured only for a lookup that was sent');
+END;
+
+CREATE TRIGGER ledger_release_only_when_not_in_flight BEFORE INSERT ON ledger
+WHEN NEW.kind = 'RELEASE'
+  AND (SELECT state FROM lookups WHERE id = NEW.lookup_id) IN ('RESERVED', 'SENT', 'UNKNOWN')
+BEGIN
+  SELECT RAISE(ABORT, 'money is released only when the lookup is no longer on its way');
+END;
+
 -- A capture or a release settles a reserve of the same lookup, and together they never exceed it.
 CREATE TRIGGER ledger_settles_a_reserve BEFORE INSERT ON ledger
 WHEN NEW.kind IN ('CAPTURE', 'RELEASE')
@@ -384,31 +420,38 @@ WHEN NEW.state IN ('RESERVED', 'SENT')
   AND (
     (SELECT k.state FROM claims c JOIN cases k ON k.id = c.case_id WHERE c.id = NEW.claim_id) IS NOT 'RUNNING'
     OR NOT EXISTS (SELECT 1 FROM ledger WHERE lookup_id = NEW.id AND kind = 'RESERVE')
+    OR EXISTS (SELECT 1 FROM ledger WHERE lookup_id = NEW.id AND kind = 'RELEASE')
   )
 BEGIN
   SELECT RAISE(ABORT, 'a lookup is reserved or sent only in a running case, with its reserve in the ledger');
 END;
 
--- A case is deleted only when nothing of it can still cost money: no lookup on its way, and every reserve
--- fully captured or released. This also covers RUNNING → FAILED → DELETED.
-CREATE TRIGGER cases_settle_before_delete BEFORE UPDATE OF state ON cases
-WHEN NEW.state = 'DELETED'
-  AND (
-    EXISTS (
-      SELECT 1 FROM lookups l JOIN claims c ON c.id = l.claim_id
-      WHERE c.case_id = NEW.id AND l.state IN ('RESERVED', 'SENT', 'UNKNOWN')
-    )
-    OR EXISTS (
-      SELECT 1 FROM ledger r
-      WHERE r.case_id = NEW.id AND r.kind = 'RESERVE'
-        AND r.cents > (
-          SELECT coalesce(sum(s.cents), 0) FROM ledger s
-          WHERE s.lookup_id = r.lookup_id AND s.kind IN ('CAPTURE', 'RELEASE')
-        )
-    )
+-- A case ends (DONE) or is deleted only when nothing of it can still cost money: no lookup on its way, and
+-- every reserve fully captured or released. This also covers RUNNING → FAILED → DELETED.
+CREATE TRIGGER cases_lookups_settle_first BEFORE UPDATE OF state ON cases
+WHEN NEW.state IN ('DONE', 'DELETED')
+  AND NEW.state IS NOT OLD.state
+  AND EXISTS (
+    SELECT 1 FROM lookups l JOIN claims c ON c.id = l.claim_id
+    WHERE c.case_id = NEW.id AND l.state IN ('RESERVED', 'SENT', 'UNKNOWN')
   )
 BEGIN
-  SELECT RAISE(ABORT, 'lookups and reserves must settle before the case is deleted');
+  SELECT RAISE(ABORT, 'lookups must settle before the case is done or deleted');
+END;
+
+CREATE TRIGGER cases_reserves_settle_first BEFORE UPDATE OF state ON cases
+WHEN NEW.state IN ('DONE', 'DELETED')
+  AND NEW.state IS NOT OLD.state
+  AND EXISTS (
+    SELECT 1 FROM ledger r
+    WHERE r.case_id = NEW.id AND r.kind = 'RESERVE'
+      AND r.cents > (
+        SELECT coalesce(sum(s.cents), 0) FROM ledger s
+        WHERE s.lookup_id = r.lookup_id AND s.kind IN ('CAPTURE', 'RELEASE')
+      )
+  )
+BEGIN
+  SELECT RAISE(ABORT, 'reserves must settle before the case is done or deleted');
 END;
 
 CREATE TRIGGER ledger_is_append_only_update BEFORE UPDATE ON ledger
@@ -446,7 +489,7 @@ CREATE TABLE evidence (
   fetched_at TEXT NOT NULL,
   fields_json TEXT NOT NULL CHECK (json_valid(fields_json) AND json_type(fields_json) = 'object'),
   raw_digest TEXT NOT NULL
-) STRICT;
+) STRICT, WITHOUT ROWID;
 CREATE INDEX evidence_lookup ON evidence (lookup_id);
 
 CREATE TABLE graph_runs (
@@ -458,7 +501,7 @@ CREATE TABLE graph_runs (
   valid INTEGER NOT NULL CHECK (valid IN (0, 1)),
   latency_ms INTEGER NOT NULL CHECK (latency_ms >= 0),
   at TEXT NOT NULL
-) STRICT;
+) STRICT, WITHOUT ROWID;
 CREATE INDEX graph_runs_cache ON graph_runs (graph_id, input_digest);
 
 CREATE TABLE cards (
@@ -470,7 +513,7 @@ CREATE TABLE cards (
   issued_at TEXT NOT NULL,
   expires_at TEXT NOT NULL,
   revoked_at TEXT
-) STRICT;
+) STRICT, WITHOUT ROWID;
 
 CREATE TABLE referees (
   id TEXT PRIMARY KEY,
@@ -478,4 +521,4 @@ CREATE TABLE referees (
   contact_enc TEXT NOT NULL,
   consent_id TEXT NOT NULL REFERENCES consents (id),
   state TEXT NOT NULL
-) STRICT;
+) STRICT, WITHOUT ROWID;
