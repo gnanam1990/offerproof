@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { CLAIM_TYPES, PERSON_CLAIM_TYPES } from '@offerproof/core';
-import { migrate, openDatabase, type Database } from '../src/index.js';
+import { inTransaction, migrate, openDatabase, type Database } from '../src/index.js';
+import { controlsTransaction } from '../src/database.js';
 
 let dir: string;
 let db: Database;
@@ -122,22 +123,62 @@ test('a checkout with Windows line endings is the same migration', () => {
   }
 });
 
-test('a migration that ends the transaction itself is refused before it runs', () => {
-  for (const sql of [
+test('a migration that starts or ends a transaction itself is refused before it runs', () => {
+  const bad = [
     'CREATE TABLE a (id TEXT); COMMIT; CREATE TABLE b (id TEXT);',
     'BEGIN; CREATE TABLE a (id TEXT);',
     'ROLLBACK;',
-  ])
+    'CREATE TABLE a (id TEXT); END; CREATE TABLE b (id TEXT);',
+    'CREATE TABLE a (id TEXT); /* x */ COMMIT;',
+    "CREATE TABLE a (id TEXT DEFAULT '--'); COMMIT;",
+    'CREATE TABLE a (id TEXT);\n  end transaction;',
+    'SAVEPOINT s; CREATE TABLE a (id TEXT); RELEASE s;',
+    'CREATE TRIGGER t BEFORE DELETE ON a BEGIN SELECT CASE WHEN 1 THEN 2 END; END; COMMIT;',
+  ];
+  for (const sql of bad)
     withMigrations({ '0001_a.sql': sql }, (scratch) => {
-      expect(() => migrate(db, { dir: scratch })).toThrow(/must not start or end a transaction/);
+      expect(() => migrate(db, { dir: scratch }), sql).toThrow(/must not start or end a transaction/);
       expect(db.prepare("SELECT count(*) AS n FROM sqlite_master WHERE name IN ('a', 'b')").get()).toEqual({ n: 0 });
     });
 });
 
-test('a trigger body is not mistaken for transaction control', () => {
-  const sql =
-    "CREATE TABLE a (id TEXT);\nCREATE TRIGGER t BEFORE DELETE ON a\nBEGIN\n  SELECT RAISE(ROLLBACK, 'no');\nEND;\n-- COMMIT; in a comment";
-  withMigrations({ '0001_a.sql': sql }, (scratch) => expect(migrate(db, { dir: scratch })).toEqual(['0001_a.sql']));
+test('ordinary SQL is not mistaken for transaction control', () => {
+  const fine = [
+    "CREATE TABLE a (id TEXT);\nCREATE TRIGGER t BEFORE DELETE ON a\nBEGIN\n  SELECT RAISE(ROLLBACK, 'no');\nEND;\n-- COMMIT; in a comment",
+    "CREATE TABLE a (id TEXT); INSERT INTO a VALUES ('first; commit to it later');",
+    'CREATE TABLE a (id TEXT); /* note; ROLLBACK is not needed */',
+    'CREATE TABLE a ("x;begin" TEXT);',
+    "CREATE TABLE a (id TEXT); INSERT INTO a VALUES ('it''s; END');",
+    'CREATE TABLE "commit" (id TEXT); CREATE TABLE release_notes (id TEXT);',
+    'CREATE TABLE a (id TEXT); CREATE TRIGGER t BEFORE DELETE ON a BEGIN SELECT CASE WHEN 1 THEN 2 END; SELECT 1; END; CREATE TABLE b (id TEXT);',
+    'CREATE TABLE a (id TEXT); CREATE VIEW v AS SELECT CASE WHEN id IS NULL THEN 1 ELSE 2 END AS n FROM a;',
+  ];
+  for (const sql of fine) expect(controlsTransaction(sql), sql).toBe(false);
+  withMigrations({ '0001_a.sql': fine[0] as string }, (scratch) =>
+    expect(migrate(db, { dir: scratch })).toEqual(['0001_a.sql']),
+  );
+});
+
+test('the real migration passes the scanner', () => {
+  for (const name of readdirSync(REAL_DIR))
+    expect(controlsTransaction(readFileSync(path.join(REAL_DIR, name), 'utf8')), name).toBe(false);
+});
+
+test('a byte-order mark added by an editor is the same migration', () => {
+  withMigrations({ '0001_a.sql': 'CREATE TABLE a (id TEXT);' }, (scratch) => {
+    migrate(db, { dir: scratch });
+    writeFileSync(path.join(scratch, '0001_a.sql'), '\uFEFFCREATE TABLE a (id TEXT);');
+    expect(migrate(db, { dir: scratch })).toEqual([]);
+  });
+});
+
+test('a transaction reports the real error when a trigger already rolled it back, and refuses async work', () => {
+  db.exec(
+    "CREATE TABLE a (id TEXT); CREATE TRIGGER t BEFORE INSERT ON a BEGIN SELECT RAISE(ROLLBACK, 'the real reason'); END;",
+  );
+  expect(() => inTransaction(db, () => db.exec("INSERT INTO a VALUES ('x')"))).toThrow(/the real reason/);
+  expect(() => inTransaction(db, async () => 1)).toThrow(/synchronous/);
+  expect(db.isTransaction).toBe(false);
 });
 
 test('badly named, duplicate, late and missing files are errors, not silence', () => {

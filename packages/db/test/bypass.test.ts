@@ -74,6 +74,47 @@ describe('replace statements do not rewrite history', () => {
   });
 });
 
+describe('rows are kept and keep their identity', () => {
+  test('a claim with a verdict cannot be deleted and inserted again as new', () => {
+    w.repo.claims.setState('claim-co', 'EXTRACTED', 'CHECKING');
+    w.repo.claims.setState('claim-co', 'CHECKING', 'CONTRADICTED');
+    expect(w.refused("DELETE FROM claims WHERE id = 'claim-co'")).toMatch(/never deleted/);
+  });
+
+  test('a lookup or a case row cannot be deleted', () => {
+    w.plan('l1', 'claim-co');
+    w.repo.lookups.setState('l1', 'PLANNED', 'SKIPPED');
+    expect(w.refused("DELETE FROM lookups WHERE id = 'l1'")).toMatch(/never deleted/);
+    w.repo.cases.insert({ id: 'case-2', kind: 'OFFER', ownerId: 'o', capCents: 5, createdAt: NOW });
+    w.repo.cases.setState('case-2', 'DRAFT', 'DELETED');
+    expect(w.refused("DELETE FROM cases WHERE id = 'case-2'")).toMatch(/never deleted/);
+  });
+
+  test('a case with no rows under it still cannot change its id', () => {
+    w.repo.cases.insert({ id: 'case-2', kind: 'OFFER', ownerId: 'o', capCents: 5, createdAt: NOW });
+    expect(w.refused("UPDATE cases SET id = 'case-3' WHERE id = 'case-2'")).toMatch(/cannot change its id/);
+  });
+
+  test('a claim cannot move to another case', () => {
+    w.repo.cases.insert({ id: 'case-2', kind: 'OFFER', ownerId: 'o', capCents: 5, createdAt: NOW });
+    expect(w.refused("UPDATE claims SET case_id = 'case-2' WHERE id = 'claim-co'")).toMatch(/cannot change/);
+  });
+
+  test('a consent cannot move to another case or another subject', () => {
+    w.repo.cases.insert({ id: 'case-2', kind: 'OFFER', ownerId: 'o', capCents: 5, createdAt: NOW });
+    w.db.exec(`INSERT ${consent('c1', '["CONTRIBUTED_TO_REPO"]')}`);
+    expect(w.refused("UPDATE consents SET case_id = 'case-2' WHERE id = 'c1'")).toMatch(/only be revoked/);
+    expect(w.refused("UPDATE consents SET subject = 'someone else' WHERE id = 'c1'")).toMatch(/only be revoked/);
+  });
+
+  test('a verdict cannot disagree with the state of its claim', () => {
+    w.repo.claims.setState('claim-co', 'EXTRACTED', 'CHECKING');
+    w.repo.claims.setState('claim-co', 'CHECKING', 'CONTRADICTED');
+    expect(w.refused("UPDATE claims SET verdict = 'SUPPORTED' WHERE id = 'claim-co'")).toMatch(/CHECK/);
+    w.db.exec("UPDATE claims SET verdict = 'CONTRADICTED' WHERE id = 'claim-co'");
+  });
+});
+
 describe('the claim type table is closed', () => {
   test('a person type cannot be relabelled, added or removed', () => {
     expect(w.refused("UPDATE claim_types SET person_related = 0 WHERE type = 'CONTRIBUTED_TO_REPO'")).toMatch(

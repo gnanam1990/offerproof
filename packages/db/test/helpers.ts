@@ -20,6 +20,8 @@ export interface World {
   ): void;
   /** Books the reserve of a planned lookup and moves it to RESERVED, in the order the database requires. */
   reserve(lookupId: string, cents?: number): void;
+  /** Reserves, then moves the lookup to SENT: the money is now in flight. */
+  send(lookupId: string, cents?: number): void;
   /** Runs SQL that must be refused, and returns the error message. */
   refused(sql: string): string;
 }
@@ -47,6 +49,10 @@ export function world(): World {
   const self: World = {
     db,
     repo,
+    send(lookupId, cents = 5) {
+      self.reserve(lookupId, cents);
+      repo.lookups.setState(lookupId, 'RESERVED', 'SENT');
+    },
     reserve(lookupId, cents = 5) {
       self.entry('RESERVE', `reserve-${lookupId}`, lookupId, cents);
       repo.lookups.setState(lookupId, 'PLANNED', 'RESERVED');
