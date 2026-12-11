@@ -27,6 +27,8 @@ const REMOVED: [string, string, string, string][] = [
     '1234.5678/9012-3456 78',
     '[REDACTED:BANK_ACCOUNT]',
   ],
+  ['card right after a full stop', 'Card No.4111111111111111', '4111111111111111', '[REDACTED:CARD]'],
+  ['card right after a dash', 'card-4111 1111 1111 1111', '4111 1111 1111 1111', '[REDACTED:CARD]'],
   ['card with dots', 'card 4111.1111.1111.1111', '4111.1111.1111.1111', '[REDACTED:CARD]'],
   ['sort code', 'sort code 60-16-13', '60-16-13', '[REDACTED:SORT_CODE]'],
   ['routing number', 'Routing number: 021000021', '021000021', '[REDACTED:ROUTING_NUMBER]'],

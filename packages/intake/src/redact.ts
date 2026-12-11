@@ -121,7 +121,7 @@ export function redact(input: string): RedactionResult {
 
   // Card: 13 to 19 digits in one run, or in the groupings cards are printed in, that pass the Luhn check.
   text = text.replace(
-    /(?<![\d.-])(?:\d{13,19}|\d{4}([ .-])\d{4}\1\d{4}\1\d{1,7}|\d{4}([ .-])\d{6}\2\d{4,5})(?![ .-]?\d)/g,
+    /(?<!\d[.-]?)(?:\d{13,19}|\d{4}([ .-])\d{4}\1\d{4}\1\d{1,7}|\d{4}([ .-])\d{6}\2\d{4,5})(?![ .-]?\d)/g,
     (candidate) => (luhn(digitsOf(candidate)) ? mark('CARD') : candidate),
   );
 
