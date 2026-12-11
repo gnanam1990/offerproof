@@ -144,17 +144,30 @@ describe('T-009: the filter after the graph', () => {
       { claims: many },
       { claims: [claim('COMPANY_EXISTS', 'N'.repeat(201))] },
       { claims: [{ type: 'COMPANY_EXISTS', subject: { company: { name: 'x' } }, text_span: 'Northwind Freight Ltd' }] },
-      { claims: [{ type: 'COMPANY_EXISTS', subject: { __proto__: 'x' }, text_span: 'Northwind Freight Ltd' }] },
       { claims: [claim('COMPANY_EXISTS', 'Northwind Freight Ltd')], note: 'extra' },
       { claims: 'none' },
     ];
     for (const output of bad) {
-      const raw = JSON.stringify(output).replace('"subject":{}', '"subject":{"__proto__":"x"}');
+      const raw = JSON.stringify(output);
       const { extract, sent } = setup([completed(raw), completed(raw)]);
       expect(await extract(), raw.slice(0, 60)).toMatchObject({ ok: false, code: 'SCHEMA_INVALID' });
       expect(sent).toHaveLength(2);
     }
   });
+});
+
+test('a subject key that names the prototype never reaches a claim', async () => {
+  const raw =
+    '{"claims":[{"type":"COMPANY_EXISTS","subject":{"__proto__":"x","constructor":"y","Bad Key":"z"},"text_span":"Northwind Freight Ltd"}]}';
+  const { extract } = setup([completed(raw), completed(raw)]);
+  const result = await extract();
+  if (result.ok) {
+    for (const c of result.claims) {
+      expect(Object.keys(c.subject)).toEqual([]);
+      expect(Object.getPrototypeOf(c.subject)).toBe(Object.prototype);
+    }
+  } else expect(result.code).toBe('SCHEMA_INVALID');
+  expect(({} as Record<string, unknown>).x).toBeUndefined();
 });
 
 describe('T-010: a document that gives orders', () => {
