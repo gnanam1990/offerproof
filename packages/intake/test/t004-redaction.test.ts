@@ -1,0 +1,88 @@
+// T-004: redaction removes bank account numbers, card numbers and national id patterns before text leaves the process.
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { describe, expect, test } from 'vitest';
+import { parseDocument, redact } from '../src/index.js';
+
+/** [what, input, the secret that must be gone, the marker that replaces it] */
+const REMOVED: [string, string, string, string][] = [
+  ['card with spaces', 'pay by card 4111 1111 1111 1111 today', '4111 1111 1111 1111', '[REDACTED:CARD]'],
+  ['card with dashes', 'card: 5500-0000-0000-0004.', '5500-0000-0000-0004', '[REDACTED:CARD]'],
+  ['card without separators', 'Amex 378282246310005', '378282246310005', '[REDACTED:CARD]'],
+  ['IBAN with spaces', 'IBAN GB82 WEST 1234 5698 7654 32', 'GB82 WEST 1234 5698 7654 32', '[REDACTED:IBAN]'],
+  ['IBAN compact', 'send to DE89370400440532013000 now', 'DE89370400440532013000', '[REDACTED:IBAN]'],
+  ['account number', 'account number 31926819, thanks', '31926819', '[REDACTED:BANK_ACCOUNT]'],
+  ['account no. with colon', 'Account No.: 000123456789', '000123456789', '[REDACTED:BANK_ACCOUNT]'],
+  ['a/c', 'A/C 50100123456789 HDFC', '50100123456789', '[REDACTED:BANK_ACCOUNT]'],
+  ['acct #', 'acct # 12345678', '12345678', '[REDACTED:BANK_ACCOUNT]'],
+  ['sort code', 'sort code 60-16-13', '60-16-13', '[REDACTED:SORT_CODE]'],
+  ['routing number', 'Routing number: 021000021', '021000021', '[REDACTED:ROUTING_NUMBER]'],
+  ['IFSC', 'IFSC HDFC0001234', 'HDFC0001234', '[REDACTED:IFSC]'],
+  ['US social security number', 'SSN 123-45-6789', '123-45-6789', '[REDACTED:NATIONAL_ID]'],
+  ['UK national insurance number', 'NI number QQ 12 34 56 C', 'QQ 12 34 56 C', '[REDACTED:NATIONAL_ID]'],
+  ['UK national insurance number, compact', 'NINO AB123456C', 'AB123456C', '[REDACTED:NATIONAL_ID]'],
+  ['Aadhaar', 'Aadhaar 2341 2341 2346', '2341 2341 2346', '[REDACTED:NATIONAL_ID]'],
+  ['PAN', 'PAN ABCPE1234F', 'ABCPE1234F', '[REDACTED:NATIONAL_ID]'],
+  ['passport number', 'Passport No: K1234567', 'K1234567', '[REDACTED:NATIONAL_ID]'],
+];
+
+/** Things a check needs, or that only look like secrets. They must stay. */
+const KEPT = [
+  'company number 09876543',
+  'Company No. SC123456',
+  'CIN U72900KA2015PTC082988',
+  'call +44 20 7946 0958 or 020 7946 0958',
+  'salary GBP 38,000 per year from 12 January 2027',
+  'order 4111 1111 1111 1112',
+  'reference 1234 5678 9012',
+  'invoice 2026-12-11-000184',
+  'LEI 5493001KJTIIGC8Y1R12',
+  'postcode LS1 4AB and SW1A 1AA',
+  'VAT GB 123 4567 89',
+  'on account of the delay',
+];
+
+describe('secrets are removed', () => {
+  for (const [what, input, secret, marker] of REMOVED) {
+    test(what, () => {
+      const result = redact(input);
+      expect(result.text).not.toContain(secret);
+      expect(result.text.replace(/\D/g, '')).not.toContain(secret.replace(/\D/g, '').slice(0, 99) || 'x');
+      expect(result.text).toContain(marker);
+      expect(result.redactions.reduce((sum, entry) => sum + entry.count, 0)).toBeGreaterThanOrEqual(1);
+    });
+  }
+});
+
+describe('everything else is kept', () => {
+  for (const input of KEPT) {
+    test(input, () => {
+      expect(redact(input)).toEqual({ text: input, redactions: [] });
+    });
+  }
+});
+
+test('the result never carries the original values, only counts', () => {
+  const result = redact('card 4111 1111 1111 1111 and card 5500 0000 0000 0004, SSN 123-45-6789');
+  expect(result.redactions).toEqual([
+    { kind: 'CARD', count: 2 },
+    { kind: 'NATIONAL_ID', count: 1 },
+  ]);
+  expect(JSON.stringify(result)).not.toMatch(/4111|5500|6789/);
+});
+
+test('redacting twice changes nothing more', () => {
+  const once = redact('account number 31926819, sort code 60-16-13, card 4111 1111 1111 1111');
+  expect(redact(once.text).text).toBe(once.text);
+});
+
+test('the fixture letter loses its account, sort code, card and insurance number and keeps the rest', async () => {
+  const bytes = new Uint8Array(readFileSync(path.join(import.meta.dirname, 'fixtures', 'offer.pdf')));
+  const { text } = await parseDocument({ filename: 'offer.pdf', bytes });
+  const result = redact(text);
+  for (const secret of ['31926819', '60-16-13', '4111', 'QQ 12 34 56 C']) expect(result.text).not.toContain(secret);
+  expect(result.text).toContain('company number 09876543');
+  expect(result.text).toContain('pay a refundable equipment deposit of GBP 250');
+  expect(result.text).toContain('Send the deposit to account number [REDACTED:BANK_ACCOUNT], sort code [REDACTED:SORT_CODE].');
+  expect(result.redactions.map((entry) => entry.kind).sort()).toEqual(['BANK_ACCOUNT', 'CARD', 'NATIONAL_ID', 'SORT_CODE']);
+});

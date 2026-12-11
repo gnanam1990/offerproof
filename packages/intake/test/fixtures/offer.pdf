@@ -1,0 +1,62 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 5 0 R /Resources << /Font << /F1 4 0 R >> >> >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+5 0 obj
+<< /Length 737 >>
+stream
+BT
+/F1 11 Tf
+72 740 Td
+16 TL
+(Offer of Employment) Tj
+T*
+(Northwind Logistics Ltd, company number 09876543) Tj
+T*
+(14 Harbour Road, Leeds LS1 4AB, United Kingdom) Tj
+T*
+(From: hr@northwind-logistics.example) Tj
+T*
+(Dear Priya Raman,) Tj
+T*
+(We are pleased to offer you the role of Operations Analyst.) Tj
+T*
+(Your start date is 12 January 2027 and your salary is GBP 38,000 per year.) Tj
+T*
+(Before your start date, pay a refundable equipment deposit of GBP 250.) Tj
+T*
+(Send the deposit to account number 31926819, sort code 60-16-13.) Tj
+T*
+(You may also pay by card 4111 1111 1111 1111.) Tj
+T*
+(Please send your National Insurance number QQ 12 34 56 C to confirm.) Tj
+T*
+(Yours sincerely,) Tj
+T*
+(Dana Whitfield, Talent Team) Tj
+T*
+ET
+endstream
+endobj
+xref
+0 6
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000241 00000 n 
+0000000338 00000 n 
+trailer
+<< /Size 6 /Root 1 0 R >>
+startxref
+1126
+%%EOF
