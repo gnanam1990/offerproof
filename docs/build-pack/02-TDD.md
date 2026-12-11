@@ -31,7 +31,7 @@ apps/api            Fastify API, routes, auth, x402 seller endpoint
 apps/web            React + Vite UI
 apps/broker         the only process that runs kpass; local HTTP on a unix socket
 packages/core       types, state machines, verdict rules, plan policy (pure)
-packages/db         Drizzle schema, migrations, repositories
+packages/db         SQL migrations, repositories (node:sqlite)
 packages/serv       SERV graph client, schemas, cache
 packages/sources    one adapter per paid source, request builders, response parsers
 packages/intake     document parsing, redaction
@@ -59,8 +59,8 @@ Raw documents are stored encrypted with a per-case key and deleted after extract
 
 ## State machines
 - Case: `DRAFT → EXTRACTED → PLANNED → AWAITING_APPROVAL → RUNNING → DONE`, with `FAILED` and `DELETED`.
-- Lookup: `PLANNED → RESERVED → SENT → OK | SOURCE_ERROR | UNKNOWN`. UNKNOWN keeps its reservation until reconciled by idempotency key.
-- Claim: `EXTRACTED → CHECKING → SUPPORTED | CONTRADICTED | UNVERIFIABLE | NOT_CHECKED`.
+- Lookup: `PLANNED → RESERVED → SENT → OK | SOURCE_ERROR | UNKNOWN`, plus `SKIPPED` for a lookup never sent. UNKNOWN keeps its reservation until reconciled by idempotency key.
+- Claim: `EXTRACTED → CHECKING → SUPPORTED | CONTRADICTED | UNVERIFIABLE | NOT_CHECKED`, plus `REMOVED` when the owner drops a claim before checking.
 Transitions are a pure function `next(state, event)` with a table test covering every pair.
 
 ## Money invariants

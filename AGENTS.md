@@ -3,7 +3,7 @@
 ## Stack
 
 - TypeScript, Node 22, pnpm workspaces. Strict TypeScript. ESLint and Prettier.
-- API: Fastify. Web: React with Vite. Database: SQLite through Drizzle (file on disk, WAL mode). Validation: Zod.
+- API: Fastify. Web: React with Vite. Database: SQLite through Node's built-in `node:sqlite` (file on disk, WAL mode), plain SQL migrations in `packages/db/migrations`. Validation: Zod.
 - Tests: Vitest (unit, integration), Playwright (browser).
 - No new runtime dependency without a line in `DECISIONS.md` saying why.
 
