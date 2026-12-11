@@ -31,10 +31,12 @@ test('an empty file gets every table of the design', () => {
   expect(tables).toEqual(
     [
       'cards',
+      'case_keys',
       'cases',
       'claim_types',
       'claims',
       'consents',
+      'documents',
       'evidence',
       'graph_runs',
       'ledger',
