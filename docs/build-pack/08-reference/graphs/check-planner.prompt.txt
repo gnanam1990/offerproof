@@ -1,0 +1,8 @@
+[AGENT step]
+You receive a list of claims, a list of available sources with the claim types and countries each one covers and its price in cents, and a spend cap in cents.
+
+[DECISION step]
+For each claim decide: is there a source that covers this claim type and this country? If yes choose the cheapest one that is sufficient. If no, choose none and give the reason.
+
+[SCRIPT step]
+Return JSON only: "steps": [{"claim_id", "service_key" or null, "reason"}]. Use only service keys from the input. Never invent a source. Do not return prices or URLs.

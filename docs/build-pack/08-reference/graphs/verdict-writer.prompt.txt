@@ -1,0 +1,3 @@
+[SCRIPT step]
+You receive one claim, the verdict that the system already computed, and the evidence fields it was computed from.
+Write one or two plain sentences (at most 300 characters) that tell a non-expert what the source says. State facts from the evidence fields only. Use the given verdict word; never choose a different one. Do not use the words "safe", "scam", "fraud" or "trustworthy". Return JSON only: {"explanation": "..."}.

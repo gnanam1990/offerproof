@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["claims"],
+  "properties": {
+    "claims": {
+      "type": "array",
+      "maxItems": 40,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["type", "subject", "text_span"],
+        "properties": {
+          "type": { "enum": ["COMPANY_EXISTS", "COMPANY_NUMBER_MATCHES_NAME", "COMPANY_ACTIVE", "COMPANY_ADDRESS_MATCHES", "SENDER_DOMAIN_BELONGS_TO_COMPANY", "SENDER_DOMAIN_AGE", "SENDER_EMAIL_DELIVERABLE", "COMPANY_NOT_SANCTIONED", "COMPANY_HAS_PUBLIC_PRESENCE", "RECRUITER_ACCOUNT_EXISTS", "OFFER_ASKS_FOR_PAYMENT", "EMPLOYER_EXISTED_IN_PERIOD", "CONTRIBUTED_TO_REPO", "CONTROLS_GITHUB_ACCOUNT", "REFEREE_CONFIRMS_PERIOD"] },
+          "subject": { "type": "object", "maxProperties": 8, "additionalProperties": { "type": "string", "maxLength": 200 } },
+          "text_span": { "type": "string", "minLength": 3, "maxLength": 200 }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,1 @@
+{ "$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object", "additionalProperties": false, "required": ["explanation"], "properties": { "explanation": { "type": "string", "minLength": 10, "maxLength": 300 } } }

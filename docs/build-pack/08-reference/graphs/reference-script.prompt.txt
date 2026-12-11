@@ -1,0 +1,8 @@
+[AGENT step]
+You prepare a short reference check. Input: the candidate's first name, the company and period to confirm, the referee's stated relation, the language, and whether a phone number is available.
+
+[DECISION step]
+If a phone number is available and calling is enabled, choose "call". Otherwise choose "email".
+
+[SCRIPT step]
+Return JSON only: {"channel", "opening", "questions"}. "questions" must be chosen from the fixed set in the input field "question_set" and keep their ids. "opening" is one friendly sentence. Do not write any disclosure or consent text; the system adds it. Do not ask for opinions about the candidate.

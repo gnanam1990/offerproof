@@ -1,0 +1,11 @@
+# Glossary
+- Claim: one statement in a document that a third-party record can confirm or deny.
+- Lookup: one paid call to one source for one claim.
+- Evidence: the fields kept from a lookup response, with a digest of the raw response.
+- Verdict: SUPPORTED, CONTRADICTED, UNVERIFIABLE or NOT_CHECKED, computed by a rule.
+- Cap: the most a case may spend, in cents, set by the user before any payment.
+- Session: a Kite Passport spending session approved by the owner with a passkey.
+- Receipt: what the payment rail returns for a paid call; its digest is stored in the ledger.
+- Proof card: a signed, expiring summary of a candidate's verdicts that the candidate owns.
+- SERV Graph: an OpenServ graph of AGENT, DECISION and SCRIPT steps, called by its `gr_` id.
+- [HUMAN]: a step only the repo owner may do.
