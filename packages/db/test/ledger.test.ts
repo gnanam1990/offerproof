@@ -148,13 +148,27 @@ test('money is not reserved for a person lookup after consent is revoked', () =>
 
 test('a case is not deleted while a lookup can still cost money, even after it failed', () => {
   w.run('case-1');
-  w.entry('RESERVE', 'e1', 'l1', 5);
-  w.repo.lookups.setState('l1', 'PLANNED', 'RESERVED');
+  w.reserve('l1');
   w.repo.lookups.setState('l1', 'RESERVED', 'SENT');
   w.repo.cases.setState('case-1', 'RUNNING', 'FAILED');
   expect(() => w.repo.cases.setState('case-1', 'FAILED', 'DELETED')).toThrow(/must settle/);
   w.repo.lookups.setState('l1', 'SENT', 'UNKNOWN');
   expect(() => w.repo.cases.setState('case-1', 'FAILED', 'DELETED')).toThrow(/must settle/);
   w.repo.lookups.setState('l1', 'UNKNOWN', 'OK');
+  // The lookup is settled but 2 of its 5 reserved cents are neither captured nor released yet.
+  w.entry('CAPTURE', 'cap', 'l1', 3);
+  expect(() => w.repo.cases.setState('case-1', 'FAILED', 'DELETED')).toThrow(/must settle/);
+  w.entry('RELEASE', 'rel', 'l1', 2);
   expect(w.repo.cases.setState('case-1', 'FAILED', 'DELETED')).toBe(true);
+  expect(() => w.entry('CAPTURE', 'late', 'l1', 1, 'late-key')).toThrow();
+});
+
+test('a lookup is reserved or sent only in a running case, with its reserve in the ledger', () => {
+  expect(() => w.repo.lookups.setState('l1', 'PLANNED', 'RESERVED')).toThrow(/running case/);
+  w.run('case-1');
+  expect(() => w.repo.lookups.setState('l1', 'PLANNED', 'RESERVED')).toThrow(/reserve in the ledger/);
+  w.reserve('l1');
+  w.repo.cases.setState('case-1', 'RUNNING', 'FAILED');
+  expect(() => w.repo.lookups.setState('l1', 'RESERVED', 'SENT')).toThrow(/running case/);
+  expect(w.repo.lookups.setState('l1', 'RESERVED', 'SKIPPED')).toBe(true);
 });

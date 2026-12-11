@@ -18,6 +18,8 @@ export interface World {
     key?: string,
     caseId?: string,
   ): void;
+  /** Books the reserve of a planned lookup and moves it to RESERVED, in the order the database requires. */
+  reserve(lookupId: string, cents?: number): void;
   /** Runs SQL that must be refused, and returns the error message. */
   refused(sql: string): string;
 }
@@ -42,9 +44,13 @@ export function world(): World {
     subject: { name: 'Acme Ltd' },
     textSpan: 'Acme Ltd',
   });
-  return {
+  const self: World = {
     db,
     repo,
+    reserve(lookupId, cents = 5) {
+      self.entry('RESERVE', `reserve-${lookupId}`, lookupId, cents);
+      repo.lookups.setState(lookupId, 'PLANNED', 'RESERVED');
+    },
     run(caseId) {
       for (const [from, to] of [
         ['DRAFT', 'EXTRACTED'],
@@ -71,4 +77,5 @@ export function world(): World {
       throw new Error(`Expected the database to refuse: ${sql}`);
     },
   };
+  return self;
 }

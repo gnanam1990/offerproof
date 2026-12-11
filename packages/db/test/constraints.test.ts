@@ -28,6 +28,18 @@ beforeEach(() => {
 });
 afterEach(() => db.close());
 
+const running = () => {
+  repo.cases.setState('case-1', 'DRAFT', 'EXTRACTED');
+  repo.cases.setState('case-1', 'EXTRACTED', 'PLANNED');
+  repo.cases.setState('case-1', 'PLANNED', 'AWAITING_APPROVAL');
+  repo.cases.setState('case-1', 'AWAITING_APPROVAL', 'RUNNING');
+};
+const reserve = (lookupId: string) => {
+  db.prepare(
+    "INSERT INTO ledger (id, case_id, lookup_id, kind, cents, idempotency_key, at) VALUES (?, 'case-1', ?, 'RESERVE', 5, ?, ?)",
+  ).run(`r-${lookupId}`, lookupId, `k-${lookupId}`, NOW);
+  repo.lookups.setState(lookupId, 'PLANNED', 'RESERVED');
+};
 const lookup = (id: string, claimId: string) => ({
   id,
   claimId,
@@ -103,9 +115,18 @@ describe('consent', () => {
     });
     repo.lookups.insert(lookup('l1', 'claim-repo'));
     repo.lookups.insert(lookup('l3', 'claim-repo'));
-    expect(repo.lookups.setState('l3', 'PLANNED', 'RESERVED')).toBe(true);
+    running();
+    reserve('l3');
     repo.consents.revoke('c1', NOW);
-    expect(() => repo.lookups.setState('l1', 'PLANNED', 'RESERVED')).toThrow(/consent/);
+    // l1 cannot get its reserve (no consent), so it cannot be reserved either.
+    expect(() =>
+      db
+        .prepare(
+          "INSERT INTO ledger (id, case_id, lookup_id, kind, cents, idempotency_key, at) VALUES ('r-l1', 'case-1', 'l1', 'RESERVE', 5, 'k-l1', ?)",
+        )
+        .run(NOW),
+    ).toThrow(/consent/);
+    expect(() => repo.lookups.setState('l1', 'PLANNED', 'RESERVED')).toThrow(/reserve in the ledger/);
     expect(() => repo.lookups.setState('l3', 'RESERVED', 'SENT')).toThrow(/consent/);
     expect(repo.lookups.get('l1')?.state).toBe('PLANNED');
     expect(repo.lookups.get('l3')?.state).toBe('RESERVED');
@@ -171,6 +192,10 @@ describe('state changes are compare-and-set', () => {
 
   test('claims and lookups behave the same way', () => {
     repo.lookups.insert(lookup('l2', 'claim-co'));
+    running();
+    db.prepare(
+      "INSERT INTO ledger (id, case_id, lookup_id, kind, cents, idempotency_key, at) VALUES ('r-l2', 'case-1', 'l2', 'RESERVE', 5, 'k-l2', ?)",
+    ).run(NOW);
     expect(repo.lookups.setState('l2', 'PLANNED', 'RESERVED')).toBe(true);
     expect(repo.lookups.setState('l2', 'PLANNED', 'RESERVED')).toBe(false);
     expect(() => repo.lookups.setState('l2', 'RESERVED', 'OK')).toThrow();

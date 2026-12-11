@@ -54,7 +54,7 @@ describe('replace statements do not rewrite history', () => {
   test('a lookup cannot be moved to another claim or replaced back to planned', () => {
     w.plan('l1', 'claim-co');
     w.run('case-1');
-    w.repo.lookups.setState('l1', 'PLANNED', 'RESERVED');
+    w.reserve('l1');
     w.repo.lookups.setState('l1', 'RESERVED', 'SENT');
     expect(w.refused("UPDATE lookups SET claim_id = 'claim-repo' WHERE id = 'l1'")).toMatch(/cannot change/);
     expect(
@@ -137,7 +137,9 @@ describe('state changes with plain SQL follow the state machines', () => {
   test('a lookup cannot skip the paying steps', () => {
     w.plan('l1', 'claim-co');
     for (const state of ['SENT', 'OK', 'UNKNOWN', 'SOURCE_ERROR'])
-      expect(w.refused(`UPDATE lookups SET state = '${state}' WHERE id = 'l1'`)).toMatch(/state machine/);
+      expect(w.refused(`UPDATE lookups SET state = '${state}' WHERE id = 'l1'`)).toMatch(
+        /state machine|reserved or sent only/,
+      );
   });
 
   // The SQL cannot import the TypeScript tables, so this test reads both and fails when they drift apart.

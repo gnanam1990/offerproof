@@ -283,17 +283,6 @@ BEGIN
   SELECT RAISE(ABORT, 'the lookup state machine does not allow this change');
 END;
 
--- A case is deleted only when none of its lookups can still cost money. This also covers RUNNING → FAILED → DELETED.
-CREATE TRIGGER cases_settle_before_delete BEFORE UPDATE OF state ON cases
-WHEN NEW.state = 'DELETED'
-  AND EXISTS (
-    SELECT 1 FROM lookups l JOIN claims c ON c.id = l.claim_id
-    WHERE c.case_id = NEW.id AND l.state IN ('RESERVED', 'SENT', 'UNKNOWN')
-  )
-BEGIN
-  SELECT RAISE(ABORT, 'lookups must settle before the case is deleted');
-END;
-
 -- ---------------------------------------------------------------------------------------------------------
 -- Ledger: append-only record of money reserved, captured and released
 -- ---------------------------------------------------------------------------------------------------------
@@ -386,6 +375,40 @@ WHEN NEW.kind IN ('CAPTURE', 'RELEASE')
   ) > coalesce((SELECT cents FROM ledger WHERE lookup_id = NEW.lookup_id AND kind = 'RESERVE'), 0)
 BEGIN
   SELECT RAISE(ABORT, 'a capture or release needs a reserve of the same lookup that covers it');
+END;
+
+-- A lookup moves towards payment only inside a running case and only with its money already reserved.
+CREATE TRIGGER lookups_pay_needs_a_reserve BEFORE UPDATE OF state ON lookups
+WHEN NEW.state IN ('RESERVED', 'SENT')
+  AND NEW.state IS NOT OLD.state
+  AND (
+    (SELECT k.state FROM claims c JOIN cases k ON k.id = c.case_id WHERE c.id = NEW.claim_id) IS NOT 'RUNNING'
+    OR NOT EXISTS (SELECT 1 FROM ledger WHERE lookup_id = NEW.id AND kind = 'RESERVE')
+  )
+BEGIN
+  SELECT RAISE(ABORT, 'a lookup is reserved or sent only in a running case, with its reserve in the ledger');
+END;
+
+-- A case is deleted only when nothing of it can still cost money: no lookup on its way, and every reserve
+-- fully captured or released. This also covers RUNNING → FAILED → DELETED.
+CREATE TRIGGER cases_settle_before_delete BEFORE UPDATE OF state ON cases
+WHEN NEW.state = 'DELETED'
+  AND (
+    EXISTS (
+      SELECT 1 FROM lookups l JOIN claims c ON c.id = l.claim_id
+      WHERE c.case_id = NEW.id AND l.state IN ('RESERVED', 'SENT', 'UNKNOWN')
+    )
+    OR EXISTS (
+      SELECT 1 FROM ledger r
+      WHERE r.case_id = NEW.id AND r.kind = 'RESERVE'
+        AND r.cents > (
+          SELECT coalesce(sum(s.cents), 0) FROM ledger s
+          WHERE s.lookup_id = r.lookup_id AND s.kind IN ('CAPTURE', 'RELEASE')
+        )
+    )
+  )
+BEGIN
+  SELECT RAISE(ABORT, 'lookups and reserves must settle before the case is deleted');
 END;
 
 CREATE TRIGGER ledger_is_append_only_update BEFORE UPDATE ON ledger
