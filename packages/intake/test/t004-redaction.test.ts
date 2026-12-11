@@ -458,6 +458,10 @@ describe('follow-ups after the merge review', () => {
       'Account: [REDACTED:BANK_ACCOUNT]\n125,000 per annum',
     );
   });
+  test('a number still short of six digits is taken whole even when a comma follows it', () => {
+    expect(redact('Account number: 1234\n5678,9').text).not.toContain('1234');
+    expect(redact('Account number: 12\n345678,90').text).not.toContain('345678');
+  });
   test('a column of amounts under a grouped number loses one line at most', () => {
     expect(redact('Account: 123 456 789\n100\n200\n300\n400\nTotal').text).toBe(
       'Account: [REDACTED:BANK_ACCOUNT]\n200\n300\n400\nTotal',
