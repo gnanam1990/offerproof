@@ -218,13 +218,22 @@ describe('T-009: the filter after the graph', () => {
           claim('COMPANY_NUMBER_MATCHES_NAME', 'Brightwell Ltd, company number 0123 4567', {
             company_number: '1234567',
           }),
+          claim('COMPANY_NUMBER_MATCHES_NAME', 'Brightwell Ltd, company number 0123 4567', { company_number: '0123' }),
+          claim('COMPANY_NUMBER_MATCHES_NAME', 'Brightwell Ltd, company number 0123 4567', { company_number: '4567' }),
+          claim('COMPANY_NUMBER_MATCHES_NAME', 'Brightwell Ltd, company number 0123 4567', {
+            company_number: 'number0123',
+          }),
+          claim('COMPANY_NUMBER_MATCHES_NAME', 'Brightwell Ltd, company number 0123 4567', {
+            company_number: '0123-4567',
+          }),
         ],
       }),
     ]);
     const result = await extract(text);
-    expect(result).toMatchObject({ ok: true, dropped: { subjectNotInDocument: 1 } });
+    expect(result).toMatchObject({ ok: true, dropped: { subjectNotInDocument: 4 } });
     expect(result.ok && result.claims.map((c) => c.subject)).toEqual([
       { company: 'Brightwell Ltd', company_number: '01234567', country: 'DE' },
+      { company_number: '0123-4567' },
     ]);
   });
 
