@@ -107,6 +107,25 @@ describe('rows are kept and keep their identity', () => {
     expect(w.refused("UPDATE consents SET subject = 'someone else' WHERE id = 'c1'")).toMatch(/only be revoked/);
   });
 
+  test('a consent keeps its id, its text version and its time', () => {
+    w.db.exec(`INSERT ${consent('c1', '["CONTRIBUTED_TO_REPO"]')}`);
+    for (const change of ["id = 'c2'", "text_version = 'v2'", "accepted_at = '2030-01-01'"])
+      expect(w.refused(`UPDATE consents SET ${change} WHERE id = 'c1'`), change).toMatch(/only be revoked/);
+  });
+
+  test('a lookup with nothing under it still cannot change its id', () => {
+    w.plan('l1', 'claim-co');
+    expect(w.refused("UPDATE lookups SET id = 'l9' WHERE id = 'l1'")).toMatch(/cannot change/);
+  });
+
+  test('a claim cannot be inserted already being checked', () => {
+    expect(
+      w.refused(
+        "INSERT INTO claims (id, case_id, type, subject_json, text_span, state) VALUES ('c', 'case-1', 'COMPANY_EXISTS', '{}', 'x', 'CHECKING')",
+      ),
+    ).toMatch(/inserted once/);
+  });
+
   test('a verdict cannot disagree with the state of its claim', () => {
     w.repo.claims.setState('claim-co', 'EXTRACTED', 'CHECKING');
     w.repo.claims.setState('claim-co', 'CHECKING', 'CONTRADICTED');

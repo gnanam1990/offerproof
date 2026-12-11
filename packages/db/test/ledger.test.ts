@@ -51,12 +51,13 @@ test('a released reserve frees room under the cap; a captured one does not', () 
 
 test('a capture or a release needs a reserve of the same lookup and cannot exceed it', () => {
   w.run('case-1');
-  expect(() => w.entry('RELEASE', 'e0', 'l1', 1)).toThrow(/needs a reserve/);
+  expect(() => w.entry('RELEASE', 'e0', 'l1', 1)).toThrow(/what is left|needs a reserve/);
   w.send('l1', 5);
   w.repo.lookups.setState('l1', 'SENT', 'OK');
   expect(() => w.entry('CAPTURE', 'e2', 'l1', 6)).toThrow(/needs a reserve/);
   w.entry('CAPTURE', 'e2', 'l1', 3);
-  expect(() => w.entry('RELEASE', 'e3', 'l1', 3)).toThrow(/needs a reserve/);
+  expect(() => w.entry('RELEASE', 'e3', 'l1', 3)).toThrow(/what is left|needs a reserve/);
+  expect(() => w.entry('RELEASE', 'e3', 'l1', 1)).toThrow(/what is left|needs a reserve/);
   w.entry('RELEASE', 'e3', 'l1', 2);
 });
 
@@ -240,4 +241,88 @@ test('a case is not done or deleted while part of a reserve is neither captured 
   expect(w.repo.cases.setState('case-1', 'RUNNING', 'DONE')).toBe(true);
   expect(w.repo.cases.setState('case-1', 'DONE', 'DELETED')).toBe(true);
   expect(() => w.entry('CAPTURE', 'late', 'l1', 1, 'late-key')).toThrow();
+});
+
+test('a state set to NULL with a replace statement does not reset a row to its start state', () => {
+  w.run('case-1');
+  w.send('l1', 50);
+  w.repo.claims.setState('claim-co', 'EXTRACTED', 'CHECKING');
+  for (const table of ['lookups', 'cases', 'claims'])
+    expect(w.refused(`UPDATE OR REPLACE ${table} SET state = NULL`), table).toMatch(/state machine/);
+  expect(state('l1')).toBe('SENT');
+  expect(w.repo.cases.get('case-1')?.state).toBe('RUNNING');
+  expect(w.refused("UPDATE OR REPLACE cases SET spent_cents = NULL WHERE id = 'case-1'")).toMatch(/follows the ledger/);
+});
+
+test('a lookup that came back OK is captured before anything is released', () => {
+  w.run('case-1');
+  w.send('l1', 50);
+  w.repo.lookups.setState('l1', 'SENT', 'OK');
+  expect(() => w.entry('RELEASE', 'e1', 'l1', 50)).toThrow(/captured before/);
+  w.entry('CAPTURE', 'e2', 'l1', 50);
+});
+
+test('a lookup that ended in a source error can be captured or released', () => {
+  w.run('case-1');
+  w.send('l1', 5);
+  w.send('l2', 5);
+  w.repo.lookups.setState('l1', 'SENT', 'SOURCE_ERROR');
+  w.repo.lookups.setState('l2', 'SENT', 'SOURCE_ERROR');
+  w.entry('CAPTURE', 'e1', 'l1', 5);
+  w.entry('RELEASE', 'e2', 'l2', 5);
+  expect(spent()).toBe(5);
+});
+
+test('a reserved lookup keeps its money until it is skipped', () => {
+  w.run('case-1');
+  w.reserve('l1');
+  expect(() => w.entry('RELEASE', 'e1', 'l1', 5)).toThrow(/no longer on its way/);
+});
+
+test('the cap of one case is not used up by another case', () => {
+  w.repo.cases.insert({ id: 'case-2', kind: 'OFFER', ownerId: 'o', capCents: 50, createdAt: NOW });
+  w.repo.claims.insert({ id: 'k2', caseId: 'case-2', type: 'COMPANY_EXISTS', subject: {}, textSpan: 'x' });
+  w.plan('m1', 'k2');
+  w.run('case-1');
+  w.run('case-2');
+  w.entry('RESERVE', 'e1', 'm1', 40, 'key-m1', 'case-2');
+  w.entry('RESERVE', 'e2', 'l1', 40);
+});
+
+test('a sent lookup blocks done and deleted even when its reserve is fully captured', () => {
+  w.run('case-1');
+  w.send('l1', 5);
+  w.entry('CAPTURE', 'e1', 'l1', 5);
+  expect(() => w.repo.cases.setState('case-1', 'RUNNING', 'DONE')).toThrow(/lookups must settle/);
+  w.repo.cases.setState('case-1', 'RUNNING', 'FAILED');
+  expect(() => w.repo.cases.setState('case-1', 'FAILED', 'DELETED')).toThrow(/lookups must settle/);
+});
+
+test('an unsettled reserve blocks deleting a failed case', () => {
+  w.run('case-1');
+  w.send('l1', 5);
+  w.repo.lookups.setState('l1', 'SENT', 'OK');
+  w.entry('CAPTURE', 'e1', 'l1', 3);
+  w.repo.cases.setState('case-1', 'RUNNING', 'FAILED');
+  expect(() => w.repo.cases.setState('case-1', 'FAILED', 'DELETED')).toThrow(/reserves must settle/);
+});
+
+test('consent is checked again at RESERVED, and must name the claim type', () => {
+  const give = (id: string, scope: 'CONTRIBUTED_TO_REPO' | 'EMPLOYER_EXISTED_IN_PERIOD') =>
+    w.repo.consents.insert({
+      id,
+      caseId: 'case-1',
+      subject: 'candidate',
+      scope: [scope],
+      textVersion: 'v1',
+      acceptedAt: NOW,
+    });
+  give('c1', 'CONTRIBUTED_TO_REPO');
+  give('c2', 'EMPLOYER_EXISTED_IN_PERIOD');
+  w.plan('lp', 'claim-repo');
+  w.run('case-1');
+  w.entry('RESERVE', 'e1', 'lp', 5);
+  w.repo.consents.revoke('c1', NOW);
+  // c2 is still live but is about something else.
+  expect(() => w.repo.lookups.setState('lp', 'PLANNED', 'RESERVED')).toThrow(/consent/);
 });

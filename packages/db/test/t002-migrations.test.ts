@@ -134,6 +134,9 @@ test('a migration that starts or ends a transaction itself is refused before it 
     'CREATE TABLE a (id TEXT);\n  end transaction;',
     'SAVEPOINT s; CREATE TABLE a (id TEXT); RELEASE s;',
     'CREATE TRIGGER t BEFORE DELETE ON a BEGIN SELECT CASE WHEN 1 THEN 2 END; END; COMMIT;',
+    'CREATE TABLE a (trigger TEXT, begin TEXT); CREATE INDEX ai ON a (trigger, begin); COMMIT; BEGIN;',
+    '\uFEFF  \n commit;',
+    ';;COMMIT',
   ];
   for (const sql of bad)
     withMigrations({ '0001_a.sql': sql }, (scratch) => {
@@ -151,6 +154,8 @@ test('ordinary SQL is not mistaken for transaction control', () => {
     "CREATE TABLE a (id TEXT); INSERT INTO a VALUES ('it''s; END');",
     'CREATE TABLE "commit" (id TEXT); CREATE TABLE release_notes (id TEXT);',
     'CREATE TABLE a (id TEXT); CREATE TRIGGER t BEFORE DELETE ON a BEGIN SELECT CASE WHEN 1 THEN 2 END; SELECT 1; END; CREATE TABLE b (id TEXT);',
+    'CREATE TABLE a (id TEXT); CREATE TEMP TRIGGER t BEFORE DELETE ON a BEGIN SELECT 1; END; CREATE TABLE b (id TEXT);',
+    'CREATE TABLE a (id TEXT); CREATE TRIGGER t BEFORE DELETE ON a WHEN CASE WHEN 1 THEN 1 ELSE 0 END BEGIN SELECT 1; END;',
     'CREATE TABLE a (id TEXT); CREATE VIEW v AS SELECT CASE WHEN id IS NULL THEN 1 ELSE 2 END AS n FROM a;',
   ];
   for (const sql of fine) expect(controlsTransaction(sql), sql).toBe(false);
