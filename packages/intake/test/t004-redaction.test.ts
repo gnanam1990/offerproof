@@ -220,8 +220,6 @@ const ROUND_TWO_KEPT = [
   'to 12 34 56 a',
   'of 12 34 56 c',
   'ID 123456 A',
-  'item0abc123',
-  'batch xyzpt2024a',
   'passport by 2026',
   'CIN U72200KA2019PTC123456',
 ];
@@ -241,4 +239,58 @@ describe('cases found by the second review round', () => {
     expect(redact('Account no: 1234 5678 9012 01/02/2026').text).toBe('Account no: [REDACTED:BANK_ACCOUNT] 01/02/2026');
     expect(redact('For questions about your account\n020 7946 0958').redactions).toEqual([]);
   });
+});
+
+// Third review round: a line break anywhere inside the label phrase or the value, and the security findings.
+const ROUND_THREE_REMOVED: [string, string[]][] = [
+  ['your bank account\nnumber is 13579246', ['13579246']],
+  ['your bank\naccount number is 13579246', ['13579246']],
+  ['your passport\nnumber is 533380006', ['533380006']],
+  ['your social\nsecurity number is 078 05 1120', ['078 05 1120']],
+  ['your social security\nnumber is 078 05 1120', ['078 05 1120']],
+  ['your sort\ncode is 20-32-06', ['20-32-06']],
+  ['your sort code is 20-\n32-06', ['32-06']],
+  ['social security number is 078\n05 1120', ['05 1120']],
+  ['NI number\nis ab 12 34 56 c', ['ab 12 34 56 c']],
+  ['Sort code\n(UK only) 20-32-06', ['20-32-06']],
+  ['Account\nnumber 13579246', ['13579246']],
+  ['Account: 20-32-06 13579246', ['20-32-06', '13579246']],
+  ['A/C 60-16-13 31926819', ['60-16-13', '31926819']],
+  ['Account number: 203206 13579246', ['203206', '13579246']],
+  ['Account no: 2019 2020', ['2019 2020']],
+  ['Account number ...... 31926819', ['31926819']],
+  ['Account Number: - 31926819', ['31926819']],
+  ['Aadhaar 2341 2341-2346', ['2341']],
+  ['2341 2341\n2346', ['2341']],
+  ['card 2200 0000 0000 0004', ['2200 0000']],
+  ['ifsc hdfc0001234 and pan abcpe1234f', ['hdfc0001234', 'abcpe1234f']],
+  ['hdfc0001234', ['hdfc0001234']],
+  ['abcpe1234f', ['abcpe1234f']],
+  ['ab 12 34 56 c', ['ab 12 34 56 c']],
+  ['123-45-\n6789', ['6789']],
+];
+
+const ROUND_THREE_KEPT = [
+  'Stipend 2500 3000 3500 4000 4500 5000',
+  'Stipend 4500 4800 5100',
+  'Bands 2050 2350 2700 3150',
+  'Year 2023 2024 2025 2026 Salary 4500 4800 5100 5400',
+  '2500\n3000\n3500\n4000',
+  'Account 01/02/2026',
+  'Account 2019 2020',
+  'NI 43 1234',
+  'Passport\nRequired by 1 June 2026',
+  'manage the key account\n12 direct reports',
+];
+
+describe('cases found by the third review round', () => {
+  for (const [input, secrets] of ROUND_THREE_REMOVED)
+    test(`removed: ${JSON.stringify(input)}`, () => {
+      const result = redact(input);
+      for (const secret of secrets) expect(result.text).not.toContain(secret);
+    });
+  for (const input of ROUND_THREE_KEPT)
+    test(`kept: ${JSON.stringify(input)}`, () => {
+      expect(redact(input)).toEqual({ text: input, redactions: [] });
+    });
 });

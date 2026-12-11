@@ -96,3 +96,20 @@ test('a text file of characters that expand when normalized is refused quickly',
   expect((await refusal({ filename: 'a.txt', bytes })).code).toBe('TEXT_TOO_LONG');
   expect(performance.now() - started).toBeLessThan(2000);
 });
+
+test('a long run of combining marks does not stall normalization', async () => {
+  const marks = 'a' + '\u0301'.repeat(49_000) + '\u0316'.repeat(49_000);
+  const started = performance.now();
+  expect((await parseDocument({ filename: 'a.txt', bytes: new TextEncoder().encode(marks) })).text.length).toBeLessThan(
+    20,
+  );
+  expect(performance.now() - started).toBeLessThan(1000);
+});
+
+test('a DOCX table with hundreds of thousands of empty cells is refused quickly', async () => {
+  const body = `<w:tbl><w:tr>${'<w:tc><w:p></w:p></w:tc>'.repeat(800_000)}</w:tr></w:tbl>`;
+  const started = performance.now();
+  const error = await refusal({ filename: 'a.docx', bytes: zipSync({ 'word/document.xml': strToU8(body) }) });
+  expect(error.code).toBe('TEXT_TOO_LONG');
+  expect(performance.now() - started).toBeLessThan(2000);
+});

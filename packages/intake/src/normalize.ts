@@ -2,6 +2,7 @@
 // Hangul and Khmer fillers, the blank Braille cell.
 const INVISIBLE = /\p{Cf}|\u034f|ᅟ|ᅠ|឴|឵|\u180e|⠀|ㅤ|ﾠ|[\ufe00-\ufe0f]/gu;
 const DASHES = /[\u2010-\u2015\u2212\ufe58\ufe63\uff0d]/g;
+const MARK_RUN = /(\p{M}{8})\p{M}+/gu;
 const OTHER_DIGIT = /(?![0-9])\p{Nd}/gu;
 const IS_DIGIT = /^\p{Nd}$/u;
 // eslint-disable-next-line no-control-regex -- removing control characters is the point
@@ -33,7 +34,10 @@ export function normalizeText(input: string): string {
       // composing, and the result would change on a second pass.
       .replace(CONTROL, '')
       .replace(INVISIBLE, '')
+      // No real text stacks more than a few marks on a letter, and a long run makes composing them very slow.
+      .replace(MARK_RUN, '$1')
       .normalize('NFKC')
+      .replace(MARK_RUN, '$1')
       .replace(CONTROL, '')
       .replace(INVISIBLE, '')
       .replace(DASHES, '-'),

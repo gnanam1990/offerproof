@@ -7,7 +7,7 @@ export const MAX_TEXT_CHARS = 100_000;
 const MAX_PDF_PAGES = 100;
 /** The most a DOCX body may unpack to. Guards against a small archive that expands to gigabytes. */
 const MAX_DOCX_XML_BYTES = 20 * 1024 * 1024;
-/** Raw text is cut off here, before normalization: whitespace can shrink, but not by more than this. */
+/** Raw text is cut off here, before normalization. The margin is for blank lines and runs of spaces. */
 const RAW_TEXT_LIMIT = MAX_TEXT_CHARS * 4;
 
 export type DocumentFormat = 'TEXT' | 'TXT' | 'PDF' | 'DOCX';
@@ -104,10 +104,16 @@ function readDocx(bytes: Uint8Array): string {
   return text;
 }
 
-/** Stops reading once a document has far more raw text than could survive normalization under the limit. */
-function guardLength(text: string): void {
-  if (text.length > RAW_TEXT_LIMIT)
-    throw new IntakeError('TEXT_TOO_LONG', `The document has more than ${MAX_TEXT_CHARS} characters of text.`);
+/**
+ * Stops reading once a document has more raw text than the limit allows. Normalization only removes characters,
+ * so a text under the limit is never refused here unless three quarters of it is blank space.
+ */
+function guardLength(text: string | number): void {
+  if ((typeof text === 'number' ? text : text.length) > RAW_TEXT_LIMIT)
+    throw new IntakeError(
+      'TEXT_TOO_LONG',
+      `The document has more than ${MAX_TEXT_CHARS} characters of text, or is mostly blank space.`,
+    );
 }
 
 /**
@@ -115,7 +121,15 @@ function guardLength(text: string): void {
  * the time is linear in the size of the XML whatever it contains.
  */
 function docxText(xml: string): string {
-  let text = '';
+  // Pieces are collected and joined once. Every line break is its own piece, so the breaks at the end of a table
+  // cell can be dropped without touching the text before them.
+  const pieces: string[] = [];
+  let length = 0;
+  const add = (piece: string): void => {
+    pieces.push(piece);
+    length += piece.length;
+    if (length > RAW_TEXT_LIMIT) guardLength(length);
+  };
   let at = 0;
   for (;;) {
     const open = xml.indexOf('<', at);
@@ -126,31 +140,29 @@ function docxText(xml: string): string {
     at = close + 1;
     if (tag === '/w:tc') {
       // The cells of a table row are one line, so "Sort code | 20-32-06" reads as it does in a PDF.
-      let end = text.length;
-      while (end > 0 && text[end - 1] === '\n') end -= 1;
-      text = text.slice(0, end) + '\t';
+      while (pieces.at(-1) === '\n') pieces.pop();
+      add('\t');
     } else if (tag === '/w:tr') {
-      text += '\n';
+      add('\n');
     } else if (tag === 'mc:Fallback') {
       // The same content again, drawn the old way for older readers: skip it so it is not read twice.
       const end = xml.indexOf('</mc:Fallback>', at);
       if (end !== -1) at = end + '</mc:Fallback>'.length;
     } else if (/^w:noBreakHyphen\s*\/$/.test(tag)) {
-      text += '-';
+      add('-');
     } else if (/^w:t(?:\s|$)/.test(tag) && !tag.endsWith('/')) {
       const end = xml.indexOf('</w:t>', at);
       if (end === -1) break;
-      text += decodeXml(xml.slice(at, end));
+      add(decodeXml(xml.slice(at, end)));
       at = end + '</w:t>'.length;
-      guardLength(text);
     } else if (tag === 'w:tab/') {
-      // A tab typed in the text. `<w:tab w:val=\u2026 />` with attributes is a tab-stop setting, not text.
-      text += '\t';
+      // A tab typed in the text. `<w:tab w:val=... />` with attributes is a tab-stop setting, not text.
+      add('\t');
     } else if (tag === '/w:p' || /^w:(?:br|cr)[\s/]/.test(tag)) {
-      text += '\n';
+      add('\n');
     }
   }
-  return text;
+  return pieces.join('');
 }
 
 async function readPdf(bytes: Uint8Array): Promise<string> {
