@@ -21,7 +21,7 @@ A pasted text or an uploaded PDF, DOCX or TXT becomes normalized text with sensi
 - [ ] Three fixture formats give the same text
 - [ ] Redaction table passes
 - [ ] Oversize and wrong-type files are refused
-- [ ] `pnpm lint && pnpm typecheck && pnpm test` pass locally
+- [ ] `pnpm verify` pass locally
 - [ ] `DECISIONS.md` and `PROVEN.md` updated
 
 ## Ship it

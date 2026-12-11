@@ -20,7 +20,7 @@ The product can show measured accuracy and cost on a labelled set, holds up unde
 ## Definition of Done
 - [ ] Evaluation numbers reproducible
 - [ ] Red-team results in `PROVEN.md`
-- [ ] `pnpm lint && pnpm typecheck && pnpm test` pass locally
+- [ ] `pnpm verify` pass locally
 - [ ] `DECISIONS.md` and `PROVEN.md` updated
 
 ## Ship it

@@ -24,7 +24,7 @@ A referee the candidate added can confirm a work period by an automated call or 
 - [ ] Disclosure present in all scripts
 - [ ] Refusal path tested
 - [ ] One consented live call or the fallback recorded honestly
-- [ ] `pnpm lint && pnpm typecheck && pnpm test` pass locally
+- [ ] `pnpm verify` pass locally
 - [ ] `DECISIONS.md` and `PROVEN.md` updated
 
 ## Ship it

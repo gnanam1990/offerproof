@@ -21,7 +21,7 @@ A candidate can check their own resume. Nothing about a person is looked up with
 ## Definition of Done
 - [ ] Consent constraint proven at the database level
 - [ ] Deletion test passes
-- [ ] `pnpm lint && pnpm typecheck && pnpm test` pass locally
+- [ ] `pnpm verify` pass locally
 - [ ] `DECISIONS.md` and `PROVEN.md` updated
 
 ## Ship it

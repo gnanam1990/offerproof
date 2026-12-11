@@ -26,7 +26,7 @@ One isolated process pays for lookups through Kite Passport inside a per-case ca
 - [ ] One real paid call recorded in `PROVEN.md` with amount, payment source and receipt digest (no secrets)
 - [ ] Crash replay test passes
 - [ ] If S2 cannot be done, fallback F2 or F3 is recorded honestly
-- [ ] `pnpm lint && pnpm typecheck && pnpm test` pass locally
+- [ ] `pnpm verify` pass locally
 - [ ] `DECISIONS.md` and `PROVEN.md` updated
 
 ## Ship it

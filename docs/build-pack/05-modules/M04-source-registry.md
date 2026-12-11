@@ -19,7 +19,7 @@ A checked-in registry says exactly which paid services Offerproof may call, for 
 ## Definition of Done
 - [ ] Registry validates
 - [ ] Drift check output saved in `PROVEN.md`
-- [ ] `pnpm lint && pnpm typecheck && pnpm test` pass locally
+- [ ] `pnpm verify` pass locally
 - [ ] `DECISIONS.md` and `PROVEN.md` updated
 
 ## Ship it

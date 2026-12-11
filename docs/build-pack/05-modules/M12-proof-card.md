@@ -19,7 +19,7 @@ A candidate owns a signed, expiring, revocable card that anyone can verify witho
 ## Definition of Done
 - [ ] Tamper test fails verification
 - [ ] Card holds no raw text or contact details
-- [ ] `pnpm lint && pnpm typecheck && pnpm test` pass locally
+- [ ] `pnpm verify` pass locally
 - [ ] `DECISIONS.md` and `PROVEN.md` updated
 
 ## Ship it

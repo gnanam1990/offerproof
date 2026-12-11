@@ -16,7 +16,7 @@
 ## GitHub flow (every module)
 1. `git switch -c mXX-short-name`
 2. Small commits, each one a real change with a plain message. No empty commits, no whitespace-only commits, no version-bump-only commits.
-3. Local gate: `pnpm lint && pnpm typecheck && pnpm test`
+3. Local gate: `pnpm verify` (lint, format check, typecheck, tests: the same steps CI runs)
 4. `gh pr create` with the PR template filled in: what changed, commands run, results.
 5. `gh pr checks --watch` until green. If Actions is blocked for billing, record CI_BLOCKED and run the same commands in a clean clone, paste the output in the PR.
 6. Review your own `gh pr diff` against the module's Definition of Done.

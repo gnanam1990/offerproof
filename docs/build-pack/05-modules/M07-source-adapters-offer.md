@@ -18,7 +18,7 @@ Each paid source needed for offer claims has an adapter with recorded real fixtu
 ## Definition of Done
 - [ ] Every enabled adapter has a real fixture and a `PROVEN.md` line
 - [ ] Disabled adapters are listed in the README
-- [ ] `pnpm lint && pnpm typecheck && pnpm test` pass locally
+- [ ] `pnpm verify` pass locally
 - [ ] `DECISIONS.md` and `PROVEN.md` updated
 
 ## Ship it

@@ -19,7 +19,7 @@ Then:
 3. Implement until they pass. Keep commits small and real, with plain messages. No attribution lines of any kind.
 4. Any step marked [HUMAN] in the spec: stop, say exactly what the human must do, and wait.
 5. If a spike is listed, do it first and write the finding in `docs/spikes.md` before building on it. If it fails, follow the fallback in `docs/build-pack/00-context/05-feasibility-and-gaps.md` and say so in the README.
-6. Run `pnpm lint && pnpm typecheck && pnpm test`.
+6. Run `pnpm verify`.
 7. Update `DECISIONS.md` and `PROVEN.md` (command, result, commit).
 8. Open the PR with the template, wait for checks, review your own diff against the Definition of Done, merge with a merge commit, delete the branch.
 

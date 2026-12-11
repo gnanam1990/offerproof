@@ -19,7 +19,7 @@ The data model and the three state machines exist as pure code with full table t
 ## Definition of Done
 - [ ] Every state x event pair is covered
 - [ ] Migrations run twice without change
-- [ ] `pnpm lint && pnpm typecheck && pnpm test` pass locally
+- [ ] `pnpm verify` pass locally
 - [ ] `DECISIONS.md` and `PROVEN.md` updated
 
 ## Ship it

@@ -20,7 +20,7 @@ For a list of claims and a cap, the system produces an approved plan that never 
 ## Definition of Done
 - [ ] Property test passes
 - [ ] A plan for the sample offer is shown with per-step prices
-- [ ] `pnpm lint && pnpm typecheck && pnpm test` pass locally
+- [ ] `pnpm verify` pass locally
 - [ ] `DECISIONS.md` and `PROVEN.md` updated
 
 ## Ship it

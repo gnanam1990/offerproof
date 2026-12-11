@@ -25,7 +25,7 @@ A real SERV Graph turns document text into typed claims, checked against a schem
 - [ ] One real graph run recorded in `PROVEN.md` with its request id
 - [ ] Injection sample produces no verdict-like output
 - [ ] Second identical call makes no network request
-- [ ] `pnpm lint && pnpm typecheck && pnpm test` pass locally
+- [ ] `pnpm verify` pass locally
 - [ ] `DECISIONS.md` and `PROVEN.md` updated
 
 ## Ship it

@@ -18,7 +18,7 @@ Other agents can verify a card for free and buy an offer check per call; Offerpr
 ## Definition of Done
 - [ ] Unpaid and paid paths tested
 - [ ] Spike result recorded
-- [ ] `pnpm lint && pnpm typecheck && pnpm test` pass locally
+- [ ] `pnpm verify` pass locally
 - [ ] `DECISIONS.md` and `PROVEN.md` updated
 
 ## Ship it

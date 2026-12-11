@@ -36,7 +36,7 @@ docs/build-pack the specification this repo is built from
 Needs Node 22 and pnpm 11.
 
 ```bash
-pnpm install
+pnpm install --frozen-lockfile
 ```
 
 ```bash

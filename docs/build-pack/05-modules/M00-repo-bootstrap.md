@@ -22,8 +22,8 @@ A public MIT repo with a green pipeline, the pack inside it, and the Electric Ca
 - [ ] Repo is public with MIT licence
 - [ ] `main` is protected
 - [ ] Registration PR link recorded
-- [ ] `pnpm lint && pnpm typecheck && pnpm test` pass
-- [ ] `pnpm lint && pnpm typecheck && pnpm test` pass locally
+- [ ] `pnpm verify` pass
+- [ ] `pnpm verify` pass locally
 - [ ] `DECISIONS.md` and `PROVEN.md` updated
 
 ## Ship it

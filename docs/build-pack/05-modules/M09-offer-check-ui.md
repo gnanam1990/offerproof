@@ -22,7 +22,7 @@ A job seeker can go from pasted offer to a claim-by-claim report with receipts, 
 ## Definition of Done
 - [ ] Demo acceptance run passes and is recorded
 - [ ] Release tagged
-- [ ] `pnpm lint && pnpm typecheck && pnpm test` pass locally
+- [ ] `pnpm verify` pass locally
 - [ ] `DECISIONS.md` and `PROVEN.md` updated
 
 ## Ship it

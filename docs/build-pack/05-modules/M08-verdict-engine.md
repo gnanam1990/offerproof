@@ -21,7 +21,7 @@ Every claim gets a verdict from a pure rule over stored evidence, and a short ex
 ## Definition of Done
 - [ ] All rule tables pass
 - [ ] No verdict without evidence
-- [ ] `pnpm lint && pnpm typecheck && pnpm test` pass locally
+- [ ] `pnpm verify` pass locally
 - [ ] `DECISIONS.md` and `PROVEN.md` updated
 
 ## Ship it
