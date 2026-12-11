@@ -231,6 +231,19 @@ describe('requests that are refused', () => {
     );
   });
 
+  test('a form field that is not plain text is refused, not ignored', async () => {
+    const boundary = 'b';
+    const payload =
+      `--${boundary}\r\nContent-Disposition: form-data; name="kind"\r\n\r\nOFFER\r\n` +
+      `--${boundary}\r\nContent-Disposition: form-data; name="cap_cents"\r\nContent-Type: application/json\r\n\r\n0\r\n` +
+      `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="offer.txt"\r\nContent-Type: text/plain\r\n\r\nhello\r\n--${boundary}--\r\n`;
+    await refused(
+      await post({ payload, headers: { ...OWNER, 'content-type': `multipart/form-data; boundary=${boundary}` } }),
+      400,
+      'BAD_REQUEST',
+    );
+  });
+
   test('a file part that has no file name', async () => {
     const boundary = 'b';
     const payload = `--${boundary}\r\nContent-Disposition: form-data; name="kind"\r\n\r\nOFFER\r\n--${boundary}\r\nContent-Disposition: form-data; name="file"\r\nContent-Type: application/pdf\r\n\r\nhello\r\n--${boundary}--\r\n`;

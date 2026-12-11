@@ -80,7 +80,7 @@ export function verhoeff(digits: string): boolean {
 // (":-" is common in India) or a row of dots.
 const NUMBER_WORD = String.raw`(?:number|num\.?|no\.?|nr\.?|#)`;
 const BRACKET = String.raw`(?:[ \n]?\([^)\n]{0,12}\))?`;
-const SEPARATOR = String.raw`(?:[ \n]{0,2}is)?(?:[ \n]{0,2}(?:\.{2,}|[:=|-]{1,2}(?:[ ]-)?))?`;
+const SEPARATOR = String.raw`(?:[ \n]{0,2}is)?(?:[ \n]{0,2}(?:\.{2,}|[:=|-]{1,2}(?:[ \n]-)?))?`;
 const TAIL = String.raw`${BRACKET}(?:[ \n]{0,2}${NUMBER_WORD})?${BRACKET}${SEPARATOR}`;
 /** For a label too short to trust alone ("ac", "acc"): a number word or a colon must follow it. */
 const TAIL_REQUIRED = String.raw`${BRACKET}(?:[ \n]{0,2}${NUMBER_WORD}${BRACKET}${SEPARATOR}|[ \n]{0,2}[:=]-?)`;
@@ -118,6 +118,49 @@ function cardGroupsAt(groups: string[], at: number, table: boolean): number {
   if (length(1) === 6 && (length(2) === 5 || length(2) === 4) && valid(3)) return 3;
   return 0;
 }
+
+/** IBAN length by country, so a year or a reference after the number is not taken as part of it. */
+const IBAN_LENGTH: Record<string, number> = {
+  AD: 24,
+  AE: 23,
+  AT: 20,
+  BE: 16,
+  BG: 22,
+  CH: 21,
+  CY: 28,
+  CZ: 24,
+  DE: 22,
+  DK: 18,
+  EE: 20,
+  ES: 24,
+  FI: 18,
+  FR: 27,
+  GB: 22,
+  GR: 27,
+  HR: 21,
+  HU: 28,
+  IE: 22,
+  IS: 26,
+  IT: 27,
+  LI: 21,
+  LT: 20,
+  LU: 20,
+  LV: 21,
+  MC: 27,
+  MT: 31,
+  NL: 18,
+  NO: 15,
+  PL: 28,
+  PT: 25,
+  QA: 29,
+  RO: 24,
+  SA: 24,
+  SE: 24,
+  SI: 19,
+  SK: 24,
+  SM: 27,
+  TR: 26,
+};
 
 const YEAR = String.raw`(?:19|20)\d{2}`;
 const YEARS = new RegExp(String.raw`^(?:${YEAR}|${YEAR}-(?:${YEAR}|\d{2})|\d{1,2}[./-]${YEAR})$`);
@@ -163,6 +206,8 @@ export function redact(input: string): RedactionResult {
           .filter((_part, index) => index % 2 === 0)
           .join('')
           .toUpperCase();
+        const length = IBAN_LENGTH[compact.slice(0, 2)];
+        if (length !== undefined && compact.length !== length) continue;
         if (ibanValid(compact)) return mark('IBAN') + parts.slice(keep).join('');
       }
       return candidate;
@@ -200,11 +245,13 @@ export function redact(input: string): RedactionResult {
       const next = groups[taken] as string;
       if (total + size(next) > 34) break; // no account number is longer than an IBAN
       if (parts[taken * 2 - 1] === '\n') {
-        // A number may wrap onto the next line once. Before it is complete that is always allowed. After that the
-        // rest must be all there is on that line, or the label must say "number" and the number must already be
-        // in groups, with a group of three or more digits coming: "4 January" or "12 MG Road" is not part of it.
-        const wraps = total < 6 || digitsOnlyLine(taken) || (numbered && taken >= 2 && size(next) >= 3);
-        if (crossed || !wraps) break;
+        // A number may wrap onto the next line. Before it is complete that is always allowed. After that the
+        // rest must be all there is on that line, or the number must already be in groups (and the label say
+        // "number" or the groups be short) with three or more digits coming: "4 January" is not part of it.
+        const more = total < 6 || (startedShort && digitsOnlyLine(taken) && size(next) <= widest);
+        const wraps = more || digitsOnlyLine(taken) || ((numbered || startedShort) && taken >= 2 && size(next) >= 3);
+        // A second wrap only while the number is still incomplete, or in a column one group wide.
+        if (!wraps || (crossed && !more)) break;
         crossed = true;
       }
       const fits = startedShort
@@ -261,7 +308,8 @@ export function redact(input: string): RedactionResult {
   text = text.replace(/(?<![+\d])\d(?:(?:-\n|[ .\n-])?\d){12,}/g, (run) => {
     const groups = run.split(/-\n|[ .\n-]/);
     const separators = run.match(/-\n|[ .\n-]/g) ?? [];
-    const table = groups.length >= 5 && groups.every((group) => group.length === 4);
+    // A table of amounts: six or more four-digit groups. A card with a year or a CVV beside it is not one.
+    const table = groups.length >= 6 && groups.every((group) => group.length === 4);
     let out = '';
     let at = 0;
     while (at < groups.length) {
@@ -297,7 +345,9 @@ export function redact(input: string): RedactionResult {
       const groups = parts.filter((_part, index) => index % 2 === 0);
       const triple = (at: number): boolean => {
         const three = groups.slice(at, at + 3);
-        if (three.every((group) => IS_YEAR.test(group)) || three.every((group) => group.endsWith('0'))) return false;
+        if (three.every((group) => IS_YEAR.test(group))) return false;
+        // Round amounts in a row of five or more. A number standing alone is checked even if it looks round.
+        if (groups.length >= 5 && three.every((group) => group.endsWith('0'))) return false;
         return aadhaar(three.join(''));
       };
       let out = '';
@@ -309,6 +359,13 @@ export function redact(input: string): RedactionResult {
       }
       return out;
     },
+  );
+
+  // After the word "card" any 13 to 19 digits that pass the check are a card, however grouped and however round.
+  // This runs last, on what the other rules left, so that a second pass finds nothing new.
+  text = text.replace(
+    labelled(String.raw`(?:credit|debit)?[ \n]?card`, String.raw`\d(?:(?:-\n|[ .\n-])?\d){12,18}(?!\d)`),
+    (whole: string, label: string, value: string) => (luhn(digitsOf(value)) ? label + mark('CARD') : whole),
   );
 
   const redactions = [...counts.entries()]

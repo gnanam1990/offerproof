@@ -98,6 +98,9 @@ async function readUpload(request: FastifyRequest): Promise<Upload> {
         } else if (typeof part.value === 'string') {
           if (Object.hasOwn(values, part.fieldname)) throw new ApiError(400, 'BAD_REQUEST', 'A field was sent twice.');
           values[part.fieldname] = part.value;
+        } else {
+          // A field sent as JSON or with a body that is not text. It is not read as if it were absent.
+          throw new ApiError(400, 'BAD_REQUEST', 'A form field was not plain text.');
         }
       }
     } catch (error) {

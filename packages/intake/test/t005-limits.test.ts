@@ -175,3 +175,24 @@ test('long real text normalizes the same in pieces as it would whole', () => {
     expect(normalizeText(normalizeText(long))).toBe(normalizeText(long));
   }
 });
+
+test('the katakana sound marks count as marks, so a run of them is cut short', () => {
+  expect(normalizeText('a' + 'ཱིﾞ'.repeat(50)).length).toBeLessThan(14);
+});
+
+test('a cut never falls before a character that attaches, whatever its form', () => {
+  for (const tail of ['ㄱㅏ', '\u0301\u{1d165}', '\u{1d400}\u0301', 'ﾡￂ']) {
+    const long = '中'.repeat(1023) + tail + '中'.repeat(1100);
+    expect(normalizeText(long), tail).toBe(long.normalize('NFKC'));
+    expect(normalizeText(normalizeText(long)), tail).toBe(normalizeText(long));
+  }
+});
+
+test('a DOCX body of unclosed fallback tags is read in linear time', async () => {
+  const bytes = zipSync({
+    'word/document.xml': strToU8('<mc:Fallback>'.repeat(200_000) + '<w:p><w:r><w:t>x</w:t></w:r></w:p>'),
+  });
+  const started = performance.now();
+  expect((await parseDocument({ filename: 'a.docx', bytes })).text).toBe('x');
+  expect(performance.now() - started).toBeLessThan(1000);
+});

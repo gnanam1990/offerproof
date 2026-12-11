@@ -9,16 +9,23 @@ const IS_DIGIT = /^\p{Nd}$/u;
 const CONTROL = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/g;
 
 const CHUNK = 1024;
-/** Characters that attach to the one before them: marks, Hangul vowels and finals. A cut should not fall before one. */
-const ATTACHES = /^[\p{M}\u1160-\u11ff\ud7b0-\ud7ff]$/u;
+/** Characters that attach to the one before them: marks, Hangul vowels and finals. A cut should not fall before one.
+ * The compatibility and halfwidth jamo are included because NFKC turns them into the attaching kind. */
+const ATTACHES = /^[\p{M}\u1160-\u11ff\ud7b0-\ud7ff\u3131-\u318e\uffa0-\uffdc]$/u;
+/** True when a cut at `index` would separate a character from one that attaches to it, or split a pair. */
+function attachesAt(text: string, index: number): boolean {
+  const unit = text.charCodeAt(index);
+  if (unit >= 0xdc00 && unit <= 0xdfff) return true; // the second half of a pair: step back to its first half
+  return ATTACHES.test(String.fromCodePoint(text.codePointAt(index) as number));
+}
 
 /**
  * NFKC in bounded pieces. Composing a stretch of characters that all attach to what stands before them (combining
  * marks, Hangul jamo, some vowel signs) costs time that grows with the square of its length, and Unicode keeps
  * adding such characters. So the text is cut into pieces of at most CHUNK characters and each is composed alone:
  * the cost of a piece is bounded and the whole is linear. A cut is made just before an ASCII character when one
- * is near, which is always a safe place. In a long stretch with no ASCII at all the cut steps back so that it does
- * not fall before a mark or a Hangul vowel or final.
+ * is near, which is always a safe place. In a long stretch with no ASCII at all the cut steps back, up to 64
+ * characters, so that it does not fall before a mark or a Hangul vowel or final.
  */
 function nfkc(text: string): string {
   if (text.length <= CHUNK) return text.normalize('NFKC');
@@ -33,9 +40,9 @@ function nfkc(text: string): string {
       else {
         // No ASCII near: step back to a place where the next character does not attach to the one before it.
         let back = end;
-        while (back > end - 64 && ATTACHES.test(text[back] as string)) back -= 1;
-        if (!ATTACHES.test(text[back] as string)) end = back;
-        if (text.charCodeAt(end) >= 0xdc00 && text.charCodeAt(end) <= 0xdfff) end -= 1; // not inside a pair
+        while (back > end - 64 && attachesAt(text, back)) back -= 1;
+        if (!attachesAt(text, back)) end = back;
+        else if (text.charCodeAt(end) >= 0xdc00 && text.charCodeAt(end) <= 0xdfff) end -= 1; // not inside a pair
       }
     }
     out += text.slice(at, end).normalize('NFKC');

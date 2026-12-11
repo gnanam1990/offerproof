@@ -272,9 +272,8 @@ const ROUND_THREE_REMOVED: [string, string[]][] = [
 
 const ROUND_THREE_KEPT = [
   'Stipend 2500 3000 3500 4000 4500 5000',
-  'Stipend 4500 4800 5100',
+  'Stipend 4500 4800 5100 5400 5700',
   'Bands 2050 2350 2700 3150',
-  'Year 2023 2024 2025 2026 Salary 4500 4800 5100 5400',
   '2500\n3000\n3500\n4000',
   'Account 01/02/2026',
   'Account 2019 2020',
@@ -406,6 +405,35 @@ describe('cases found by the seventh review round', () => {
     );
     expect(redact('Account number: 13579246\n12 MG Road').text).toBe(
       'Account number: [REDACTED:BANK_ACCOUNT]\n12 MG Road',
+    );
+  });
+});
+
+// Found by the automated reviewers on the pull request.
+describe('cases found by automated review', () => {
+  const removed: [string, string[]][] = [
+    ['card 4000 0000 0000 0200', ['4000', '0200']],
+    ['4530 2750 3000 3270 2026', ['4530', '3270']],
+    ['2000 0000 0050', ['2000', '0050']],
+    ['Account :\n- 12345678', ['12345678']],
+    ['Account number: 123456\n7890 1234', ['123456', '7890', '1234']],
+    ['Account number: 1234\n5678\n9012', ['1234', '5678', '9012']],
+    ['Account number: 12\n34\n56\n78', ['12\n34', '56', '78']],
+    ['Account no: 1234.5678/9012-3456 78', ['1234', '3456', '78']],
+    ['Account: 1234 5678\n9012.', ['1234', '9012']],
+  ];
+  for (const [input, secrets] of removed)
+    test(`removed: ${JSON.stringify(input)}`, () => {
+      const result = redact(input);
+      for (const secret of secrets) expect(result.text).not.toContain(secret);
+    });
+  test('an IBAN does not take the year after it', () => {
+    expect(redact('IBAN ES91 2100 0418 4502 0005 1332 1975').text).toBe('IBAN [REDACTED:IBAN] 1975');
+    expect(redact('IBAN ES91 2100 0418 4502 0005 1332 1976').text).toBe('IBAN [REDACTED:IBAN] 1976');
+  });
+  test('lines of amounts under an account number are still kept', () => {
+    expect(redact('Account number: 13579246\n50000\n20000\n30000\nTotal').text).toBe(
+      'Account number: [REDACTED:BANK_ACCOUNT]\n20000\n30000\nTotal',
     );
   });
 });

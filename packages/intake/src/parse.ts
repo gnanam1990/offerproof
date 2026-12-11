@@ -112,7 +112,7 @@ function guardLength(text: string | number): void {
   if ((typeof text === 'number' ? text : text.length) > RAW_TEXT_LIMIT)
     throw new IntakeError(
       'TEXT_TOO_LONG',
-      `The document has more than ${MAX_TEXT_CHARS} characters of text, or is mostly blank space.`,
+      `The document has more than ${MAX_TEXT_CHARS} characters of text, or too much blank space.`,
     );
 }
 
@@ -126,6 +126,7 @@ function docxText(xml: string): string {
   const pieces: string[] = [];
   let length = 0;
   let cellStart = 0;
+  let fallbackCloses = true;
   const add = (piece: string): void => {
     pieces.push(piece);
     length += piece.length;
@@ -149,8 +150,10 @@ function docxText(xml: string): string {
       add('\n');
     } else if (tag === 'mc:Fallback') {
       // The same content again, drawn the old way for older readers: skip it so it is not read twice.
-      const end = xml.indexOf('</mc:Fallback>', at);
-      if (end !== -1) at = end + '</mc:Fallback>'.length;
+      // Looked for once only when it is missing: a body of unclosed tags must not be searched again for each.
+      const end = fallbackCloses ? xml.indexOf('</mc:Fallback>', at) : -1;
+      if (end === -1) fallbackCloses = false;
+      else at = end + '</mc:Fallback>'.length;
     } else if (/^w:noBreakHyphen\s*\/$/.test(tag)) {
       add('-');
     } else if (/^w:t(?:\s|$)/.test(tag) && !tag.endsWith('/')) {
@@ -158,7 +161,7 @@ function docxText(xml: string): string {
       if (end === -1) break;
       add(decodeXml(xml.slice(at, end)));
       at = end + '</w:t>'.length;
-    } else if (tag === 'w:tab/') {
+    } else if (/^w:tab\s*\/$/.test(tag)) {
       // A tab typed in the text. `<w:tab w:val=... />` with attributes is a tab-stop setting, not text.
       add('\t');
     } else if (tag === '/w:p' || /^w:(?:br|cr)[\s/]/.test(tag)) {

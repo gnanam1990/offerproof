@@ -97,3 +97,10 @@ test('every decimal digit of every script becomes its own value, and normalizing
   expect(normalizeText(normalizeText(odd))).toBe(normalizeText(odd));
   expect(normalizeText('4111ㅤ1111⠀1111')).toBe('411111111111');
 });
+
+test('a DOCX tab written with a space before its slash is still a space', async () => {
+  const { strToU8, zipSync } = await import('fflate');
+  const body = '<w:p><w:r><w:t>account</w:t><w:tab /><w:t>number</w:t><w:tab /><w:t>31926819</w:t></w:r></w:p>';
+  const parsed = await parseDocument({ filename: 'a.docx', bytes: zipSync({ 'word/document.xml': strToU8(body) }) });
+  expect(parsed.text).toBe('account number 31926819');
+});
