@@ -61,7 +61,7 @@ const isCountryCode = (value: string): boolean => {
     return false;
   }
 };
-/** Keys whose value is a number or an amount: compared by their letters and digits, so "0123 4567" is "01234567". */
+/** Keys whose value is a number: compared without separators, against whole numbers of the text only. */
 const COMPACT_KEYS = new Set(['company_number', 'account']);
 const compact = (text: string): string => text.replace(/[^\p{L}\p{N}]+/gu, '');
 
@@ -85,6 +85,32 @@ function standsIn(text: string, value: string): boolean {
     if (!(before && inWord(value[0])) && !(after && inWord(value[value.length - 1]))) return true;
   }
   return false;
+}
+
+/**
+ * The numbers of a text, each written without its separators: a number is a run of words that hold a digit,
+ * joined by single spaces, dots, slashes or hyphens ("0123 4567", "SC-123456"). Only whole runs are given, so a
+ * piece of a number is not a number of the text.
+ */
+function numberRuns(text: string): string[] {
+  const runs: string[] = [];
+  let run = '';
+  let joined = false; // the last thing seen was one joining character after a number word
+  for (const [token] of text.matchAll(/[\p{L}\p{N}]+|[^\p{L}\p{N}]+/gu)) {
+    const word = /^[\p{L}\p{N}]/u.test(token);
+    if (word && /\p{N}/u.test(token) && (run === '' || joined)) {
+      run += token;
+      joined = false;
+    } else if (!word && run !== '' && !joined && /^[ ./-]$/.test(token)) {
+      joined = true;
+    } else {
+      if (run !== '') runs.push(run);
+      run = word && /\p{N}/u.test(token) ? token : '';
+      joined = false;
+    }
+  }
+  if (run !== '') runs.push(run);
+  return runs;
 }
 
 export type ClaimExtraction =
@@ -158,20 +184,7 @@ export async function extractClaims(options: {
     );
     const found = (text: string, key: string, value: string): boolean => {
       const wanted = plainQuotes(value).toLowerCase();
-      if (COMPACT_KEYS.has(key)) {
-        // Every run of the text's number-like words is tried, joined: "0123 4567" holds "01234567".
-        const digits = compact(wanted);
-        return (
-          digits.length >= 3 &&
-          (text.match(/[\p{L}\p{N}]+(?:[ ./-][\p{L}\p{N}]+){0,7}/gu) ?? []).some((run) => {
-            const words = run.split(/[ ./-]/);
-            for (let from = 0; from < words.length; from += 1)
-              for (let to = from + 1; to <= words.length; to += 1)
-                if (words.slice(from, to).join('') === digits) return true;
-            return false;
-          })
-        );
-      }
+      if (COMPACT_KEYS.has(key)) return compact(wanted).length >= 3 && numberRuns(text).includes(compact(wanted));
       return wanted.length >= 3 && standsIn(text, wanted);
     };
     const located = Object.entries(subject).filter(([key, value]) => !(key === 'country' && isCountryCode(value)));
