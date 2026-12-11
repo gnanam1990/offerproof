@@ -129,8 +129,14 @@ test('letters that compose with the letter before them do not stall normalizatio
   expect(performance.now() - started).toBeLessThan(1000);
 });
 
-test('normalization time is linear whatever the characters are', () => {
+test('the shapes that stalled normalization in review no longer do', () => {
+  const sound = '\uff9e';
+  const run = (markChar: string, count: number) => (markChar.repeat(8) + sound).repeat(count);
+  const three = run('\u0344', 150) + run('\u0f75', 150) + run('\u0f73', 155);
   const shapes = [
+    (three + sound.repeat(4096 - three.length)).repeat(97),
+    (run('\u0344', 227) + run('\u0f73', 228)).repeat(96),
+    '\u0f73\uff9e'.repeat(199_000),
     'a' + ('\u{16D68}'.repeat(8) + '\u1161').repeat(23_528),
     'a' + '\u{16D68}\u1161'.repeat(133_000),
     '\u1100' + '\u1161\u11a8'.repeat(199_000),
@@ -157,7 +163,15 @@ test('long real text normalizes the same in pieces as it would whole', () => {
     const long = sample.repeat(2000);
     expect(normalizeText(long)).toBe(long.normalize('NFKC').replace(/\s+/g, ' ').trim());
   }
-  // No spaces or ASCII at all: still the same, because a cut never falls before a mark in ordinary text.
-  const dense = '\u4e2d\u6587\u7b80\u5386\u3002'.repeat(20_000);
-  expect(normalizeText(dense)).toBe(dense.normalize('NFKC'));
+  // No spaces or ASCII at all, decomposed, so cuts cannot use an ASCII character: marks and Hangul vowels still
+  // compose with the letter before them, and an astral character is never split.
+  for (const dense of [
+    'Tie\u0302\u0301ngVie\u0323\u0302t',
+    '\u1112\u1161\u11ab\u1100\u1173\u11af',
+    '\u{1d7d8}\u{1f600}\u4e2d',
+  ]) {
+    const long = dense.repeat(3000);
+    expect(normalizeText(long)).toBe(long.normalize('NFKC'));
+    expect(normalizeText(normalizeText(long))).toBe(normalizeText(long));
+  }
 });

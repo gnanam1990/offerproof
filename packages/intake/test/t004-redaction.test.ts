@@ -388,3 +388,24 @@ describe('cases found by the sixth review round', () => {
       expect(redact(input).text).not.toMatch(/\d{4}/);
     });
 });
+
+// Seventh review round.
+describe('cases found by the seventh review round', () => {
+  test('a wrapped tail followed by other text is taken', () => {
+    expect(redact('Account number: 12345678 9012\n3456.').text).toBe('Account number: [REDACTED:BANK_ACCOUNT].');
+    expect(redact('Please credit account number 501001 2345 6789\n1234 with HDFC Bank').text).toBe(
+      'Please credit account number [REDACTED:BANK_ACCOUNT] with HDFC Bank',
+    );
+  });
+  test('a number wraps once, and lines of amounts under it are kept', () => {
+    expect(redact('Account number: 13579246\n50000\n20000\n30000\n6000\nTotal').text).toBe(
+      'Account number: [REDACTED:BANK_ACCOUNT]\n20000\n30000\n6000\nTotal',
+    );
+    expect(redact('Account No: 5010 0123 4567\n4 January 2027').text).toBe(
+      'Account No: [REDACTED:BANK_ACCOUNT]\n4 January 2027',
+    );
+    expect(redact('Account number: 13579246\n12 MG Road').text).toBe(
+      'Account number: [REDACTED:BANK_ACCOUNT]\n12 MG Road',
+    );
+  });
+});

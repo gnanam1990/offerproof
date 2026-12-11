@@ -8,15 +8,17 @@ const IS_DIGIT = /^\p{Nd}$/u;
 // eslint-disable-next-line no-control-regex -- removing control characters is the point
 const CONTROL = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/g;
 
-const CHUNK = 4096;
+const CHUNK = 1024;
+/** Characters that attach to the one before them: marks, Hangul vowels and finals. A cut should not fall before one. */
+const ATTACHES = /^[\p{M}\u1160-\u11ff\ud7b0-\ud7ff]$/u;
 
 /**
  * NFKC in bounded pieces. Composing a stretch of characters that all attach to what stands before them (combining
  * marks, Hangul jamo, some vowel signs) costs time that grows with the square of its length, and Unicode keeps
  * adding such characters. So the text is cut into pieces of at most CHUNK characters and each is composed alone:
  * the cost of a piece is bounded and the whole is linear. A cut is made just before an ASCII character when one
- * is near, which is always a safe place; only a stretch of thousands of non-ASCII characters is cut elsewhere, and
- * then a mark at the cut does not compose with the letter before it.
+ * is near, which is always a safe place. In a long stretch with no ASCII at all the cut steps back so that it does
+ * not fall before a mark or a Hangul vowel or final.
  */
 function nfkc(text: string): string {
   if (text.length <= CHUNK) return text.normalize('NFKC');
@@ -28,7 +30,13 @@ function nfkc(text: string): string {
       let cut = end;
       while (cut > at + CHUNK / 2 && text.charCodeAt(cut) > 0x7f) cut -= 1;
       if (text.charCodeAt(cut) <= 0x7f) end = cut;
-      else if (text.charCodeAt(end) >= 0xdc00 && text.charCodeAt(end) <= 0xdfff) end -= 1; // not inside a pair
+      else {
+        // No ASCII near: step back to a place where the next character does not attach to the one before it.
+        let back = end;
+        while (back > end - 64 && ATTACHES.test(text[back] as string)) back -= 1;
+        if (!ATTACHES.test(text[back] as string)) end = back;
+        if (text.charCodeAt(end) >= 0xdc00 && text.charCodeAt(end) <= 0xdfff) end -= 1; // not inside a pair
+      }
     }
     out += text.slice(at, end).normalize('NFKC');
     at = end;
@@ -61,6 +69,10 @@ export function normalizeText(input: string): string {
     // composing, and the result would change on a second pass.
     .replace(CONTROL, '')
     .replace(INVISIBLE, '')
+    // The halfwidth katakana sound marks are letters until NFKC turns them into combining marks; as marks they
+    // fall under the cap below.
+    .replace(/\uff9e/g, '\u3099')
+    .replace(/\uff9f/g, '\u309a')
     // No real text stacks more than a few marks on a letter.
     .replace(MARK_RUN, '$1');
   const folded = asciiDigits(

@@ -193,18 +193,24 @@ export function redact(input: string): RedactionResult {
     let taken = 1;
     let total = size(groups[0]);
     let widest = total;
+    let crossed = false;
     const startedShort = total < 6;
     const grouped = digitsFrom(1) >= 6;
     while (taken < groups.length) {
       const next = groups[taken] as string;
-      // The number may go on over a line break when the rest of it is all there is on that line. "4 January"
-      // or "12 MG Road" on the next line is not part of it.
-      const sameLine = parts[taken * 2 - 1] === ' ' || digitsOnlyLine(taken);
+      if (total + size(next) > 34) break; // no account number is longer than an IBAN
+      if (parts[taken * 2 - 1] === '\n') {
+        // A number may wrap onto the next line once. Before it is complete that is always allowed. After that the
+        // rest must be all there is on that line, or the label must say "number" and the number must already be
+        // in groups, with a group of three or more digits coming: "4 January" or "12 MG Road" is not part of it.
+        const wraps = total < 6 || digitsOnlyLine(taken) || (numbered && taken >= 2 && size(next) >= 3);
+        if (crossed || !wraps) break;
+        crossed = true;
+      }
       const fits = startedShort
         ? size(next) <= widest || (strong && total < 6)
-        : // After a full number: another long group, or on the same line the rest of a grouped number. Not a phone
-          // number ("020 ..."), and not the start of the next line ("4 January 2027").
-          size(next) >= 6 || (sameLine && !next.startsWith('0') && (numbered || grouped));
+        : // After a full number: another long group, or the rest of a grouped number. Not a phone number ("020 ...").
+          size(next) >= 6 || (!next.startsWith('0') && (numbered || grouped));
       if (!fits || (size(next) > 4 && yearsOrDate(next))) break;
       total += size(next);
       widest = Math.max(widest, size(next));
