@@ -1,0 +1,59 @@
+{
+  "claims": [
+    {
+      "type": "COMPANY_EXISTS",
+      "subject": {
+        "company": "Northbridge Analytics Ltd",
+        "country": "GB"
+      },
+      "text_span": "Northbridge Analytics Ltd, a company registered in England and Wales"
+    },
+    {
+      "type": "COMPANY_NUMBER_MATCHES_NAME",
+      "subject": {
+        "company": "Northbridge Analytics Ltd",
+        "company_number": "01234567"
+      },
+      "text_span": "Northbridge Analytics Ltd, a company registered in England and Wales under company number 01234567"
+    },
+    {
+      "type": "COMPANY_ADDRESS_MATCHES",
+      "subject": {
+        "company": "Northbridge Analytics Ltd",
+        "address": "14 Example Street, London"
+      },
+      "text_span": "with its office at 14 Example Street, London"
+    },
+    {
+      "type": "OFFER_ASKS_FOR_PAYMENT",
+      "subject": {
+        "amount": "GBP 180",
+        "payee": "onboarding partner"
+      },
+      "text_span": "you must pay a refundable equipment deposit of GBP 180 to our onboarding partner"
+    },
+    {
+      "type": "SENDER_DOMAIN_BELONGS_TO_COMPANY",
+      "subject": {
+        "company": "Northbridge Analytics Ltd",
+        "domain": "northbridge-analytics-careers.example"
+      },
+      "text_span": "Please reply to hr@northbridge-analytics-careers.example"
+    },
+    {
+      "type": "SENDER_DOMAIN_AGE",
+      "subject": {
+        "domain": "northbridge-analytics-careers.example"
+      },
+      "text_span": "hr@northbridge-analytics-careers.example"
+    },
+    {
+      "type": "RECRUITER_ACCOUNT_EXISTS",
+      "subject": {
+        "person": "Daniel Reed",
+        "handle": "danielreed_talent"
+      },
+      "text_span": "Daniel Reed, Talent Partner (@danielreed_talent)"
+    }
+  ]
+}
