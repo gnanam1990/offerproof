@@ -374,3 +374,17 @@ describe('cases found by the fifth review round', () => {
       expect(redact(input)).toEqual({ text: input, redactions: [] });
     });
 });
+
+// Sixth review round: a grouped number that wraps onto a line of its own.
+describe('cases found by the sixth review round', () => {
+  for (const input of [
+    'Account number: 12345678 9012\n3456',
+    'Account no: 123456 7890 1234\n5678 9012',
+    'Account number: 60-16-13\n3192 6819',
+    'Account number\n10-11-12\n1234 5678',
+    'Account number: 12345678 9012\n3456\nRegards',
+  ])
+    test(`removed: ${JSON.stringify(input)}`, () => {
+      expect(redact(input).text).not.toMatch(/\d{4}/);
+    });
+});

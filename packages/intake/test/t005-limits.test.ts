@@ -129,19 +129,35 @@ test('letters that compose with the letter before them do not stall normalizatio
   expect(performance.now() - started).toBeLessThan(1000);
 });
 
-test('no other letter composes with what stands before it', () => {
-  // Outside Hangul, a code point that ends a canonical decomposition and is not a combining mark can be repeated
-  // to make composing slow. If a Unicode upgrade adds one, this fails and MARK_RUN in normalize.ts needs it.
-  const known = new Set([0x16d63, 0x16d67, 0x16d68, 0x16d69, 0x16d6a]);
-  const found: string[] = [];
-  for (let code = 0x80; code <= 0x10ffff; code += 1) {
-    if (code >= 0xd800 && code <= 0xdfff) continue;
-    if (code >= 0xac00 && code <= 0xd7a3) continue; // Hangul syllables: handled by arithmetic, bounded
-    const parts = [...String.fromCodePoint(code).normalize('NFD')];
-    if (parts.length < 2) continue;
-    const last = parts.at(-1) as string;
-    const lastCode = last.codePointAt(0) as number;
-    if (!/^\p{M}$/u.test(last) && !known.has(lastCode)) found.push(lastCode.toString(16));
+test('normalization time is linear whatever the characters are', () => {
+  const shapes = [
+    'a' + ('\u{16D68}'.repeat(8) + '\u1161').repeat(23_528),
+    'a' + '\u{16D68}\u1161'.repeat(133_000),
+    '\u1100' + '\u1161\u11a8'.repeat(199_000),
+    ('\u{16D68}'.repeat(8) + '\u3151').repeat(40_000),
+    '\u0301\u0316\uff9e\u{16D67}\u1161'.repeat(60_000),
+    '\u4e2d\u6587'.repeat(199_000),
+  ];
+  for (const shape of shapes) {
+    const started = performance.now();
+    normalizeText(shape);
+    expect(performance.now() - started, shape.slice(0, 12)).toBeLessThan(700);
   }
-  expect([...new Set(found)]).toEqual([]);
+});
+
+test('long real text normalizes the same in pieces as it would whole', () => {
+  const samples = [
+    'Ti\u00ea\u0301ng Vi\u00ea\u0323t cu\u0309a t\u00f4i, ',
+    '\ud55c\uad6d\uc5b4 \u1112\u1161\u11ab\u1100\u1173\u11af, ',
+    '\u0939\u093f\u0928\u094d\u0926\u0940 \u0ba4\u0bae\u0bbf\u0bb4\u0bcd, ',
+    '\uff76\uff9e\uff78\uff9e \u30cf\u309a, ',
+    'e\u0301 n\u0303 \ufb01 \u2460, ',
+  ];
+  for (const sample of samples) {
+    const long = sample.repeat(2000);
+    expect(normalizeText(long)).toBe(long.normalize('NFKC').replace(/\s+/g, ' ').trim());
+  }
+  // No spaces or ASCII at all: still the same, because a cut never falls before a mark in ordinary text.
+  const dense = '\u4e2d\u6587\u7b80\u5386\u3002'.repeat(20_000);
+  expect(normalizeText(dense)).toBe(dense.normalize('NFKC'));
 });

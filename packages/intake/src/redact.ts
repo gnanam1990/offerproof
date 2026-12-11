@@ -174,7 +174,7 @@ export function redact(input: string): RedactionResult {
   // groups after it that belong to it: short groups after a short one ("1234 5678 9012", "12 345678 90"), and
   // long groups after a long one ("203206 13579246"). A date or a phone number after the number is left alone.
   // After the bare word "account", with no "number" or ":" to say a number follows, years and dates are left too.
-  const account = (whole: string, label: string, run: string): string => {
+  const account = (whole: string, label: string, run: string, offset: number, all: string): string => {
     // Groups at even positions, separators at odd ones. A line break after a hyphen is inside a group.
     const parts = run.split(/( |(?<!-)\n)/);
     const groups = parts.filter((_part, index) => index % 2 === 0);
@@ -185,6 +185,11 @@ export function redact(input: string): RedactionResult {
     // "Key account 2019-2023", "Account: 2019-06-01", "Account 2019 2020 2021". Not when the label says "number",
     // and not when a number follows: "Account 01-10-01 12345678" and "Account: 2012 3456 7890" are bank details.
     if (!numbered && yearsOrDate(groups[0] as string) && (groups.every(yearsOrDate) || digitsFrom(1) < 6)) return whole;
+    const after = all[offset + whole.length];
+    const digitsOnlyLine = (from: number): boolean => {
+      for (let at = from + 1; at < groups.length; at += 1) if (parts[at * 2 - 1] === '\n') return true;
+      return after === undefined || after === '\n';
+    };
     let taken = 1;
     let total = size(groups[0]);
     let widest = total;
@@ -192,7 +197,9 @@ export function redact(input: string): RedactionResult {
     const grouped = digitsFrom(1) >= 6;
     while (taken < groups.length) {
       const next = groups[taken] as string;
-      const sameLine = parts[taken * 2 - 1] === ' ';
+      // The number may go on over a line break when the rest of it is all there is on that line. "4 January"
+      // or "12 MG Road" on the next line is not part of it.
+      const sameLine = parts[taken * 2 - 1] === ' ' || digitsOnlyLine(taken);
       const fits = startedShort
         ? size(next) <= widest || (strong && total < 6)
         : // After a full number: another long group, or on the same line the rest of a grouped number. Not a phone
