@@ -108,3 +108,75 @@ test('the fixture letter loses its account, sort code, card and insurance number
     'SORT_CODE',
   ]);
 });
+
+// Found by review on real DOCX and PDF files: each of these reached storage before.
+const REVIEW_REMOVED: [string, string[]][] = [
+  ['Card: 5500 0000 0000 0004 12/27 123', ['5500 0000 0000 0004']],
+  ['Card 4111111111111111 12/27 CVV 123', ['4111111111111111']],
+  ['Cards: 4111 1111 1111 1111 5500 0000 0000 0004', ['4111 1111 1111 1111', '5500 0000 0000 0004']],
+  ['card 4111 1111 1111\n1111 is on file', ['4111', '1111']],
+  ['we hold as QQ 12\n34 56 C on record', ['QQ 12', '34 56 C']],
+  ['IBAN GB29 NWBK 6016\n1331 9268 19', ['NWBK', '9268']],
+  ['IBAN: GB29-NWBK-6016-1331-9268-19', ['NWBK', '9268']],
+  ['iban: gb29 nwbk 6016 1331 9268 19', ['nwbk', '9268']],
+  ['Acc No: 44556677', ['44556677']],
+  ['Acc. No.: 44556677', ['44556677']],
+  ['Acc: 44556677', ['44556677']],
+  ['AC No: 50100123456788', ['50100123456788']],
+  ['Bank account: 44556677', ['44556677']],
+  ['Your account number is 31926819', ['31926819']],
+  ['Account (GBP): 31926819', ['31926819']],
+  ['Account no = 31926819', ['31926819']],
+  ['Account number:\n31926819', ['31926819']],
+  ['Sort Code: 20\u201332\u201306', ['20-32-06', '32']],
+  ['Sort-code 20-32-06', ['20-32-06']],
+  ['Sort code: 60.16.13', ['60.16.13']],
+  ['sort code is 60-16-13', ['60-16-13']],
+  ['passport number is 533380006', ['533380006']],
+  ['Your SSN is 123456789', ['123456789']],
+  ['SSN 123\u201345\u20136789', ['6789']],
+  ['Routing transit number: 021000021', ['021000021']],
+  ['ni no: ab 12 34 56 c', ['ab 12 34 56 c']],
+  ['pan: abcpe1234f', ['abcpe1234f']],
+  ['ifsc hdfc0001234', ['hdfc0001234']],
+  ['Account number: ३१९२६८१९', ['31926819', '३१']],
+  ['card 4111\u200e1111\u200e1111\u200e1111', ['4111']],
+  ['card ４１１１ 1111 1111 1111', ['4111', '1111 1111']],
+];
+
+/** Data the checks need that an earlier version destroyed. */
+const REVIEW_KEPT = [
+  'Key account\n2019-2023',
+  'Key account 2019-2023',
+  'For questions about your account\n020 7946 0958',
+  'Mobile: +919876510049',
+  'Mobile: +91 98765 10049',
+  'Registered in England No. 09876543',
+  'github.com/priya-raman/route-planner, 2019-2023',
+  'priya.raman@example.com',
+];
+
+describe('cases found by review on real files', () => {
+  for (const [input, secrets] of REVIEW_REMOVED)
+    test(`removed: ${JSON.stringify(input)}`, () => {
+      const result = redact(input);
+      for (const secret of secrets) expect(result.text).not.toContain(secret);
+      expect(result.redactions.length).toBeGreaterThan(0);
+    });
+  for (const input of REVIEW_KEPT)
+    test(`kept: ${JSON.stringify(input)}`, () => {
+      expect(redact(input)).toEqual({ text: input, redactions: [] });
+    });
+
+  test('what follows a full account number on the line is kept', () => {
+    expect(redact('Account no: 31926819 01/02/2026').text).toBe('Account no: [REDACTED:BANK_ACCOUNT] 01/02/2026');
+    expect(redact('Account number 31926819 020 7946 0958').text).toBe(
+      'Account number [REDACTED:BANK_ACCOUNT] 020 7946 0958',
+    );
+    expect(redact('card 4111 1111 1111 1111 2 times').text).toBe('card [REDACTED:CARD] 2 times');
+  });
+
+  test('redaction normalizes its input itself, so a caller cannot forget to', () => {
+    expect(redact('card  4111\u00a01111\u200b 1111 1111').text).toBe('card [REDACTED:CARD]');
+  });
+});

@@ -69,3 +69,24 @@ test('an error about the key file never contains the key', () => {
     expect(String(error)).not.toContain(almost);
   }
 });
+
+test('a purpose and a case id cannot be read as another pair', () => {
+  const key = newCaseKey();
+  const sealed = seal(key, 'c', 'a:b', 'x');
+  expect(() => open(key, 'b:c', 'a', sealed)).toThrow();
+});
+
+test('the key file must be exactly base64 or hex: nothing lenient', () => {
+  const file = path.join(dir, 'master.key');
+  for (const content of [
+    master.toString('base64url'),
+    master.toString('base64') + '!!',
+    ' ' + master.toString('hex').slice(2),
+  ]) {
+    writeFileSync(file, content, { mode: 0o600 });
+    if (content === master.toString('base64url') && !/[-_]/.test(content)) continue;
+    expect(() => readMasterKey(file), content.length.toString()).toThrow(/32 bytes/);
+  }
+  writeFileSync(file, master.toString('hex'), { mode: 0o600 });
+  expect(Buffer.from(readMasterKey(file)).equals(master)).toBe(true);
+});

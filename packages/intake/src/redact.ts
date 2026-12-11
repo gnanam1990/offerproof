@@ -1,3 +1,5 @@
+import { normalizeText } from './normalize.js';
+
 /**
  * Removes numbers that give access to money or identity before the text is stored or sent to a model:
  * bank account details, card numbers and national identity numbers. Each is replaced by a marker that says
@@ -70,8 +72,36 @@ export function verhoeff(digits: string): boolean {
   return check === 0;
 }
 
-const LABEL = String.raw`(?:\s*(?:number|num\.?|no\.?|#))?\s*[:#-]?\s*`;
+// What may stand between a label ("account", "sort code") and its value:
+// an optional short bracket, an optional "number"/"no."/"#", another bracket, an optional "is" / ":" / "=" / "-".
+const TAIL = String.raw`(?:[ ]?\([^)\n]{0,12}\))?(?:[ ]{0,2}(?:number|num\.?|no\.?|nr\.?|#))?(?:[ ]?\([^)\n]{0,12}\))?(?:[ ]{0,2}(?:is|=|:|-|\|))?`;
+// Then up to two spaces. A line break is allowed only after a colon or a "number" word: a PDF may wrap there, but
+// "our key account" followed by a line of dates is not an account number.
+const GAP = String.raw`(?:(?<=:|number|no\.?|#)[ ]?\n|[ ]{0,2})`;
+const labelled = (label: string, value: string): RegExp =>
+  new RegExp(String.raw`(\b(?:${label})(?![a-z])${TAIL}${GAP})(${value})`, 'gi');
 
+/** How many groups starting at `at` form a card number: one run of 13-19 digits, 4-4-4-(1..7)[-3], or 4-6-(4|5). */
+function cardGroupsAt(groups: string[], at: number): number {
+  const length = (offset: number): number => groups[at + offset]?.length ?? 0;
+  const valid = (count: number): boolean => luhn(groups.slice(at, at + count).join(''));
+  if (length(0) >= 13 && length(0) <= 19) return valid(1) ? 1 : 0;
+  if (length(0) !== 4) return 0;
+  if (length(1) === 4 && length(2) === 4) {
+    if (length(3) === 4 && length(4) === 3 && valid(5)) return 5;
+    if (length(3) >= 1 && length(3) <= 7 && valid(4)) return 4;
+  }
+  if (length(1) === 6 && (length(2) === 5 || length(2) === 4) && valid(3)) return 3;
+  return 0;
+}
+
+const YEARS_OR_DATE =
+  /^(?:(?:19|20)\d{2}-(?:19|20)\d{2}|\d{1,2}[./-]\d{1,2}[./-]\d{2,4}|(?:19|20)\d{2}[./-]\d{1,2}[./-]\d{1,2})$/;
+
+/**
+ * Works on normalized text and normalizes its input first, so it gives the same answer whoever calls it.
+ * A PDF breaks lines wherever the page is full, so inside a number a line break counts as a space.
+ */
 export function redact(input: string): RedactionResult {
   const counts = new Map<RedactionKind, number>();
   const mark = (kind: RedactionKind): string => {
@@ -84,55 +114,82 @@ export function redact(input: string): RedactionResult {
     (_whole: string, label: string): string =>
       label + mark(kind);
 
-  let text = input;
+  let text = normalizeText(input);
 
   // IBAN: two letters, two check digits, then groups. The longest prefix that passes the mod-97 check is taken,
-  // so a following capitalised word is not swallowed.
-  text = text.replace(/\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?\b/g, (candidate) => {
-    const groups = candidate.split(' ');
-    for (let keep = groups.length; keep > 0; keep -= 1) {
-      if (ibanValid(groups.slice(0, keep).join(''))) return [mark('IBAN'), ...groups.slice(keep)].join(' ');
+  // so a following word is not swallowed.
+  text = text.replace(/\b[a-z]{2}\d{2}(?:[ \n-]?[a-z0-9]{4}){2,7}(?:[ \n-]?[a-z0-9]{1,3})?\b/gi, (candidate) => {
+    const parts = candidate.split(/([ \n-])/); // groups at even positions, separators at odd ones
+    for (let keep = parts.length; keep > 0; keep -= 2) {
+      const compact = parts
+        .slice(0, keep)
+        .filter((_part, index) => index % 2 === 0)
+        .join('')
+        .toUpperCase();
+      if (ibanValid(compact)) return mark('IBAN') + parts.slice(keep).join('');
     }
     return candidate;
   });
 
   // Numbers introduced by what they are. These run before the card rule: a long account number can pass a card check.
-  // After an account label the whole run of digits goes, however long and however it is separated.
+  // The value is the first run of digits (dots, slashes and dashes inside it included), however long. Further
+  // space-separated groups belong to it only when the first group is short, as in "1234 5678 9012": a phone number
+  // or a date after a full account number is left alone.
   text = text.replace(
-    new RegExp(String.raw`(\b(?:account|acct|a\/c)\b${LABEL})\d(?:[ ./-]?\d){5,}`, 'gi'),
-    afterLabel('BANK_ACCOUNT'),
+    labelled(
+      String.raw`bank account|account|acct\.?|acc\.?|a\/c\.?|ac\.?`,
+      String.raw`\d(?:[./-]?\d)*(?:[ ]\d(?:[./-]?\d)*)*`,
+    ),
+    (whole: string, label: string, run: string) => {
+      const groups = run.split(' ');
+      const first = groups[0] as string;
+      if (YEARS_OR_DATE.test(first)) return whole;
+      let taken = 1;
+      if (digitsOf(first).length < 6)
+        while (taken < groups.length && digitsOf(groups[taken] as string).length <= digitsOf(first).length) taken += 1;
+      if (digitsOf(groups.slice(0, taken).join('')).length < 6) return whole;
+      return [label + mark('BANK_ACCOUNT'), ...groups.slice(taken)].join(' ');
+    },
   );
   text = text.replace(
-    new RegExp(String.raw`(\bsort\s*code${LABEL})\d{2}[ -]?\d{2}[ -]?\d{2}(?!\d)`, 'gi'),
+    labelled(String.raw`sort[ -]?code`, String.raw`\d{2}[ .-]?\d{2}[ .-]?\d{2}(?!\d)`),
     afterLabel('SORT_CODE'),
   );
   text = text.replace(
-    new RegExp(String.raw`(\b(?:routing|aba)${LABEL})\d{9}(?!\d)`, 'gi'),
+    labelled(String.raw`routing(?: transit)?|aba`, String.raw`\d{9}(?!\d)`),
     afterLabel('ROUTING_NUMBER'),
   );
   text = text.replace(
-    new RegExp(String.raw`(\b(?:ssn|social\s+security)${LABEL})\d{3}[ -]?\d{2}[ -]?\d{4}(?!\d)`, 'gi'),
+    labelled(String.raw`ssn|social security`, String.raw`\d{3}[ -]?\d{2}[ -]?\d{4}(?!\d)`),
     afterLabel('NATIONAL_ID'),
   );
-  text = text.replace(
-    new RegExp(String.raw`(\bpassport${LABEL})(?=[A-Z0-9]*\d)[A-Z0-9]{6,9}\b`, 'gi'),
-    afterLabel('NATIONAL_ID'),
-  );
+  text = text.replace(labelled('passport', String.raw`(?=[a-z0-9]*\d)[a-z0-9]{6,9}\b`), afterLabel('NATIONAL_ID'));
 
-  // Card: 13 to 19 digits in one run, or in the groupings cards are printed in, that pass the Luhn check.
-  text = text.replace(
-    /(?<!\d[.-]?)(?:\d{13,19}|\d{4}([ .-])\d{4}\1\d{4}\1\d{1,7}|\d{4}([ .-])\d{6}\2\d{4,5})(?![ .-]?\d)/g,
-    (candidate) => (luhn(digitsOf(candidate)) ? mark('CARD') : candidate),
-  );
+  // Card: inside any run of digit groups, every stretch that is grouped like a card and passes the Luhn check.
+  // Looking inside the run (not at the whole run) is what catches a card followed by its expiry, or two cards.
+  text = text.replace(/\d(?:[ .\n-]?\d){12,}/g, (run) => {
+    const groups = run.split(/[ .\n-]/);
+    const separators = run.match(/[ .\n-]/g) ?? [];
+    let out = '';
+    let at = 0;
+    while (at < groups.length) {
+      const count = cardGroupsAt(groups, at);
+      out += count > 0 ? mark('CARD') : (groups[at] as string);
+      at += Math.max(count, 1);
+      if (at < groups.length) out += separators[at - 1] as string;
+    }
+    return out;
+  });
 
   // Indian bank branch code.
-  text = text.replace(/\b[A-Z]{4}0[A-Z0-9]{6}\b/g, () => mark('IFSC'));
+  text = text.replace(/\b[a-z]{4}0[a-z0-9]{6}\b/gi, () => mark('IFSC'));
 
   // National identity numbers recognisable by shape alone.
   text = text.replace(/(?<![\d-])\d{3}-\d{2}-\d{4}(?![\d-])/g, () => mark('NATIONAL_ID'));
-  text = text.replace(/\b[A-Z]{2} ?\d{2} ?\d{2} ?\d{2} ?[A-D]\b/g, () => mark('NATIONAL_ID'));
-  text = text.replace(/\b[A-Z]{3}[ABCFGHJLPT][A-Z]\d{4}[A-Z]\b/g, () => mark('NATIONAL_ID'));
-  text = text.replace(/(?<!\d[ -]?)[2-9]\d{3}[ -]?\d{4}[ -]?\d{4}(?![ -]?\d)/g, (candidate) =>
+  text = text.replace(/\b[a-z]{2}[ \n]?\d{2}[ \n]?\d{2}[ \n]?\d{2}[ \n]?[a-d]\b/gi, () => mark('NATIONAL_ID'));
+  text = text.replace(/\b[a-z]{3}[abcfghjlpt][a-z]\d{4}[a-z]\b/gi, () => mark('NATIONAL_ID'));
+  // Aadhaar: twelve digits, check digit by Verhoeff. Not after a "+": that is a phone number with a country code.
+  text = text.replace(/(?<![+\d]|\d[ -])[2-9]\d{3}[ \n-]?\d{4}[ \n-]?\d{4}(?![ -]?\d)/g, (candidate) =>
     verhoeff(digitsOf(candidate)) ? mark('NATIONAL_ID') : candidate,
   );
 

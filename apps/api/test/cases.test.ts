@@ -204,6 +204,49 @@ describe('requests that are refused', () => {
     await refused(await post({ payload: { kind: 'OFFER', text: 'hello', cap_cents: 301 } }), 422, 'CAP_TOO_HIGH');
     await refused(await post({ payload: { kind: 'OFFER', text: 'hello', cap_cents: -1 } }), 400, 'BAD_REQUEST');
     await refused(await post({ payload: { kind: 'OFFER', text: 'hello', cap_cents: 1.5 } }), 400, 'BAD_REQUEST');
+    expect((await post({ payload: { kind: 'OFFER', text: 'hello', cap_cents: 0 } })).json().cap_cents).toBe(0);
+  });
+
+  test('a cap that is null, empty or not a plain number is an error, not a cap of zero', async () => {
+    for (const cap of [null, '', '50', true, []])
+      await refused(await post({ payload: { kind: 'OFFER', text: 'hello', cap_cents: cap } }), 400, 'BAD_REQUEST');
+    for (const cap of ['', '0x10', '1e3', ' 5', '-1'])
+      await refused(
+        await post(form({ kind: 'OFFER', cap_cents: cap }, { name: 'offer.txt', bytes: fixture('offer.txt') })),
+        400,
+        'BAD_REQUEST',
+      );
+  });
+
+  test('keep_raw with pasted text, and a field sent twice', async () => {
+    await refused(await post({ payload: { kind: 'OFFER', text: 'hello', keep_raw: true } }), 400, 'BAD_REQUEST');
+    const boundary = 'b';
+    const field = (name: string, value: string) =>
+      `--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`;
+    const payload = `${field('kind', 'OFFER')}${field('kind', 'CANDIDATE')}--${boundary}--\r\n`;
+    await refused(
+      await post({ payload, headers: { ...OWNER, 'content-type': `multipart/form-data; boundary=${boundary}` } }),
+      400,
+      'BAD_REQUEST',
+    );
+  });
+
+  test('a file part that has no file name', async () => {
+    const boundary = 'b';
+    const payload = `--${boundary}\r\nContent-Disposition: form-data; name="kind"\r\n\r\nOFFER\r\n--${boundary}\r\nContent-Disposition: form-data; name="file"\r\nContent-Type: application/pdf\r\n\r\nhello\r\n--${boundary}--\r\n`;
+    const response = await post({
+      payload,
+      headers: { ...OWNER, 'content-type': `multipart/form-data; boundary=${boundary}` },
+    });
+    expect(response.statusCode).toBeLessThan(500);
+    expect(response.statusCode).toBeGreaterThanOrEqual(400);
+    expect(rows('cases')).toBe(0);
+  });
+
+  test('an address that does not exist answers in the same shape', async () => {
+    const response = await app.inject({ method: 'GET', url: '/v1/nothing/31926819', headers: OWNER });
+    expect(response.statusCode).toBe(404);
+    expect(response.json()).toEqual({ error: { code: 'NOT_FOUND', message: 'There is nothing at this address.' } });
   });
 
   test('a body that is neither JSON nor a form', async () => {

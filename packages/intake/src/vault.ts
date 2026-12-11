@@ -12,7 +12,9 @@ const NONCE_BYTES = 12;
 const TAG_BYTES = 16;
 const KEY_BYTES = 32;
 
-const context = (caseId: string, purpose: string): Buffer => Buffer.from(`offerproof:v1:${purpose}:${caseId}`, 'utf8');
+/** Bound into every seal. The purpose carries its length, so no purpose and case id can be read as another pair. */
+const context = (caseId: string, purpose: string): Buffer =>
+  Buffer.from(`offerproof:v1:${purpose.length}:${purpose}:${caseId}`, 'utf8');
 
 function sealBytes(key: Uint8Array, caseId: string, purpose: string, plain: Uint8Array): Uint8Array {
   if (key.length !== KEY_BYTES) throw new Error('An encryption key is 32 bytes');
@@ -66,7 +68,11 @@ export function readMasterKey(file: string): Uint8Array {
     throw new Error(`The key file ${file} cannot be read`, { cause });
   }
   if ((mode & 0o077) !== 0) throw new Error(`The key file ${file} must be mode 0600: readable by its owner only`);
-  const key = /^[0-9a-fA-F]{64}$/.test(content) ? Buffer.from(content, 'hex') : Buffer.from(content, 'base64');
+  const key = /^[0-9a-fA-F]{64}$/.test(content)
+    ? Buffer.from(content, 'hex')
+    : /^[A-Za-z0-9+/]{43}=$/.test(content)
+      ? Buffer.from(content, 'base64')
+      : Buffer.alloc(0);
   if (key.length !== KEY_BYTES) throw new Error(`The key file ${file} must hold exactly 32 bytes, as base64 or hex`);
   return key;
 }

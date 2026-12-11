@@ -50,15 +50,24 @@ const INTAKE_STATUS: Record<IntakeErrorCode, number> = {
   TEXT_TOO_LONG: 422,
 };
 
-const fields = z.object({
-  kind: z.enum(CASE_KINDS),
-  cap_cents: z.coerce.number().int().min(0).optional(),
-  keep_raw: z
-    .union([z.boolean(), z.enum(['true', 'false'])])
-    .transform((value) => value === true || value === 'true')
-    .optional(),
-});
-const jsonBody = fields.extend({ text: z.string() }).strict();
+const kind = z.enum(CASE_KINDS);
+/** JSON carries real numbers; nothing is coerced, so null or "" is an error and not a cap of zero. */
+const jsonBody = z.object({ kind, cap_cents: z.number().int().min(0).optional(), text: z.string() }).strict();
+/** Form fields are strings. */
+const formFields = z
+  .object({
+    kind,
+    cap_cents: z
+      .string()
+      .regex(/^\d{1,9}$/)
+      .transform(Number)
+      .optional(),
+    keep_raw: z
+      .enum(['true', 'false'])
+      .transform((value) => value === 'true')
+      .optional(),
+  })
+  .strict();
 
 interface Upload {
   kind: CaseKind;
@@ -77,15 +86,20 @@ function checked<T>(schema: z.ZodType<T>, value: unknown): T {
 
 async function readUpload(request: FastifyRequest): Promise<Upload> {
   if (request.isMultipart()) {
-    const values: Record<string, string> = {};
+    const values: Record<string, string> = Object.create(null) as Record<string, string>;
     let file: { filename: string; bytes: Uint8Array } | undefined;
     try {
       for await (const part of request.parts()) {
         if (part.type === 'file') {
           if (part.fieldname !== 'file' || file)
             throw new ApiError(400, 'BAD_REQUEST', 'Send one file, in the field "file".');
-          file = { filename: part.filename, bytes: new Uint8Array(await part.toBuffer()) };
-        } else if (typeof part.value === 'string') values[part.fieldname] = part.value;
+          // Some clients send a file part without a name; it is then refused as an unsupported type.
+          file = { filename: part.filename ?? '', bytes: new Uint8Array(await part.toBuffer()) };
+        } else if (typeof part.value === 'string') {
+          if (Object.hasOwn(values, part.fieldname))
+            throw new ApiError(400, 'BAD_REQUEST', `The field "${part.fieldname}" was sent twice.`);
+          values[part.fieldname] = part.value;
+        }
       }
     } catch (error) {
       if (error instanceof ApiError) throw error;
@@ -94,7 +108,7 @@ async function readUpload(request: FastifyRequest): Promise<Upload> {
         throw new ApiError(413, 'FILE_TOO_LARGE', `The file is larger than ${MAX_FILE_BYTES / 1024 / 1024} MB.`);
       throw new ApiError(400, 'BAD_REQUEST', 'The upload could not be read.');
     }
-    const input = checked(fields.strict(), values);
+    const input = checked(formFields, { ...values });
     if (!file) throw new ApiError(400, 'BAD_REQUEST', 'Send one file, in the field "file".');
     const parsed = await parseDocument(file);
     return { kind: input.kind, capCents: input.cap_cents, keepRaw: input.keep_raw ?? false, parsed, raw: file.bytes };
@@ -133,6 +147,10 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     // Anything else is ours. Its message may quote input, so it is not sent.
     return reply.status(500).send({ error: { code: 'INTERNAL', message: 'Something went wrong on our side.' } });
   });
+
+  app.setNotFoundHandler((_request, reply) =>
+    reply.status(404).send({ error: { code: 'NOT_FOUND', message: 'There is nothing at this address.' } }),
+  );
 
   /** Creates a DRAFT case from pasted text (JSON) or one uploaded file (multipart form). */
   app.post('/v1/cases', async (request, reply) => {

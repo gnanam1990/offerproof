@@ -56,34 +56,50 @@ function readTxt(bytes: Uint8Array): string {
 const XML_ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
 function decodeXml(text: string): string {
   return text.replace(/&(#x[0-9a-fA-F]+|#\d+|[a-z]+);/g, (whole, name: string) => {
-    if (name.startsWith('#x')) return String.fromCodePoint(Number.parseInt(name.slice(2), 16));
-    if (name.startsWith('#')) return String.fromCodePoint(Number.parseInt(name.slice(1), 10));
+    if (name.startsWith('#')) {
+      const code = name.startsWith('#x') ? Number.parseInt(name.slice(2), 16) : Number.parseInt(name.slice(1), 10);
+      // Not a character: out of range, or half of a surrogate pair.
+      return code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff) ? '' : String.fromCodePoint(code);
+    }
     return XML_ENTITIES[name] ?? whole;
   });
 }
 
+/** The parts of a Word file that hold text a reader sees, in reading order. */
+const DOCX_PART = /^word\/(?:header\d*|document|footnotes|endnotes|footer\d*)\.xml$/;
+const DOCX_ORDER = ['header', 'document', 'footnotes', 'endnotes', 'footer'];
+
 function readDocx(bytes: Uint8Array): string {
   if (!looksLikeZip(bytes))
     throw new IntakeError('TYPE_MISMATCH', 'This file is named .docx but is not a Word document.');
-  let body: Uint8Array | undefined;
+  let files: Record<string, Uint8Array>;
+  let budget = MAX_DOCX_XML_BYTES;
   try {
-    body = unzipSync(bytes, {
+    files = unzipSync(bytes, {
       filter: (file) => {
-        if (file.name !== 'word/document.xml') return false;
-        if (file.originalSize > MAX_DOCX_XML_BYTES)
-          throw new IntakeError('FILE_TOO_LARGE', 'The document is too large once unpacked.');
+        if (!DOCX_PART.test(file.name)) return false;
+        budget -= file.originalSize;
+        if (budget < 0) throw new IntakeError('FILE_TOO_LARGE', 'The document is too large once unpacked.');
         return true;
       },
-    })['word/document.xml'];
+    });
   } catch (error) {
     if (error instanceof IntakeError) throw error;
     throw new IntakeError('UNREADABLE', 'This Word document is damaged and cannot be read.');
   }
-  if (body === undefined)
+  if (files['word/document.xml'] === undefined)
     throw new IntakeError('TYPE_MISMATCH', 'This file is named .docx but is not a Word document.');
-  if (body.length > MAX_DOCX_XML_BYTES)
-    throw new IntakeError('FILE_TOO_LARGE', 'The document is too large once unpacked.');
-  return docxText(new TextDecoder('utf-8').decode(body));
+  const rank = (name: string): number => DOCX_ORDER.findIndex((part) => name.startsWith(`word/${part}`));
+  const names = Object.keys(files).sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+  let text = '';
+  for (const name of names) {
+    const body = files[name] as Uint8Array;
+    if (body.length > MAX_DOCX_XML_BYTES)
+      throw new IntakeError('FILE_TOO_LARGE', 'The document is too large once unpacked.');
+    text += docxText(new TextDecoder('utf-8').decode(body)) + '\n';
+    guardLength(text);
+  }
+  return text;
 }
 
 /** Stops reading once a document has far more raw text than could survive normalization under the limit. */
@@ -106,14 +122,21 @@ function docxText(xml: string): string {
     if (close === -1) break;
     const tag = xml.slice(open + 1, close);
     at = close + 1;
-    if (tag === 'w:t' || tag.startsWith('w:t ')) {
+    if (tag === 'mc:Fallback') {
+      // The same content again, drawn the old way for older readers: skip it so it is not read twice.
+      const end = xml.indexOf('</mc:Fallback>', at);
+      if (end === -1) break;
+      at = end + '</mc:Fallback>'.length;
+    } else if (tag === 'w:noBreakHyphen/') {
+      text += '-';
+    } else if ((tag === 'w:t' || tag.startsWith('w:t ')) && !tag.endsWith('/')) {
       const end = xml.indexOf('</w:t>', at);
       if (end === -1) break;
       text += decodeXml(xml.slice(at, end));
       at = end + '</w:t>'.length;
       guardLength(text);
     } else if (tag === 'w:tab/') {
-      // A tab typed in the text. `<w:tab w:val=… />` with attributes is a tab-stop setting, not text.
+      // A tab typed in the text. `<w:tab w:val=\u2026 />` with attributes is a tab-stop setting, not text.
       text += '\t';
     } else if (tag === '/w:p' || /^w:(?:br|cr)[\s/]/.test(tag)) {
       text += '\n';

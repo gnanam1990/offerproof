@@ -36,3 +36,42 @@ test('a DOCX keeps tabs, line breaks and escaped characters as text', async () =
   const parsed = await parseDocument({ filename: 'a.docx', bytes });
   expect(parsed.text).toBe('Tom & Co <hr> x é\nnext\ncell');
 });
+
+test('normalization folds what could hide a number: dashes, digits of other scripts, invisible marks', () => {
+  expect(normalizeText('20\u201332\u201206 \u2212 ३१ ٤١ 4\u200e1\u20631')).toBe('20-32-06 - 31 41 411');
+  const tricky = 'a\u200b\u0301';
+  expect(normalizeText(tricky)).toBe('á');
+  expect(normalizeText(normalizeText(tricky))).toBe(normalizeText(tricky));
+});
+
+test('a DOCX letterhead, footer and footnote are read, in reading order', async () => {
+  const { strToU8, zipSync } = await import('fflate');
+  const part = (text: string) => strToU8(`<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`);
+  const bytes = zipSync({
+    'word/footer1.xml': part('Registered in England No. 09876543'),
+    'word/document.xml': part('Dear Priya,'),
+    'word/header1.xml': part('Northwind Logistics Ltd'),
+    'word/footnotes.xml': part('Subject to references.'),
+    'word/styles.xml': part('not text'),
+  });
+  const parsed = await parseDocument({ filename: 'a.docx', bytes });
+  expect(parsed.text).toBe(
+    'Northwind Logistics Ltd\nDear Priya,\nSubject to references.\nRegistered in England No. 09876543',
+  );
+});
+
+test('odd DOCX markup does not leak tags, repeat text or crash', async () => {
+  const { strToU8, zipSync } = await import('fflate');
+  const read = async (body: string) =>
+    (await parseDocument({ filename: 'a.docx', bytes: zipSync({ 'word/document.xml': strToU8(body) }) })).text;
+  expect(await read('<w:p><w:r><w:t xml:space="preserve"/></w:r></w:p><w:p><w:r><w:t>Account</w:t></w:r></w:p>')).toBe(
+    'Account',
+  );
+  expect(await read('<w:p><w:r><w:t>a&#x110000;b&#99999999999;c&#xD800;d</w:t></w:r></w:p>')).toBe('abcd');
+  expect(await read('<w:p><w:r><w:t>123</w:t><w:noBreakHyphen/><w:t>45</w:t></w:r></w:p>')).toBe('123-45');
+  expect(
+    await read(
+      '<mc:AlternateContent><mc:Choice><w:p><w:r><w:t>box</w:t></w:r></w:p></mc:Choice><mc:Fallback><w:p><w:r><w:t>box</w:t></w:r></w:p></mc:Fallback></mc:AlternateContent>',
+    ),
+  ).toBe('box');
+});
