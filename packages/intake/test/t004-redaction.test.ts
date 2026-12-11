@@ -294,3 +294,51 @@ describe('cases found by the third review round', () => {
       expect(redact(input)).toEqual({ text: input, redactions: [] });
     });
 });
+
+// Fourth review round.
+const ROUND_FOUR_REMOVED: [string, string[]][] = [
+  ['Aadhaar Card No: 2341 2341 2346\n2. PAN Card No: ABCPE1234F', ['2341', 'ABCPE1234F']],
+  ['Aadhaar card: 2341 2341 2346 9876543210', ['2341']],
+  ['Adhaar ID 2341 2341 2346', ['2341']],
+  ['2341 2341 2346\n12 MG Road', ['2341']],
+  ['Bengaluru 560001 2341 2341 2346', ['2341']],
+  ['2341 2341 2346 2024', ['2341']],
+  ['2024 2341 2341 2346', ['2341']],
+  ['2341 2341 2346 2341 2341 2346 2024', ['2341']],
+  ['2341 2341 2346\n2500\n2019-2023\n2024\n2341 2341 2346', ['2341']],
+  ['2341-2341-\n2346', ['2341']],
+  ['4111-1111-\n1111-1111', ['4111', '1111']],
+  ['card 4530 2750 3000 3270', ['4530']],
+  ['Account number 1234-5678-\n9012', ['1234', '9012']],
+  ['Account number: 12345678 901', ['12345678', '901']],
+  ['Account number: 123456 7890', ['123456', '7890']],
+  ['Account number 00-12-34 5678 9012', ['00-12-34', '5678', '9012']],
+  ['Account 01-10-01 12345678', ['01-10-01', '12345678']],
+  ['ac\n: 31926819', ['31926819']],
+];
+
+const ROUND_FOUR_KEPT = [
+  'Tesco account: 2019-2021, Asda account: 2021-2023',
+  'Key Account - 2019-2023 Nike',
+  'Nike Account | 2019-2023',
+  'Account: 2019-06-01',
+  'Bands 2050 2350 2700 3150 3600',
+  '+91 2341 2341 2346',
+];
+
+describe('cases found by the fourth review round', () => {
+  for (const [input, secrets] of ROUND_FOUR_REMOVED)
+    test(`removed: ${JSON.stringify(input)}`, () => {
+      const result = redact(input);
+      for (const secret of secrets) expect(result.text).not.toContain(secret);
+    });
+  for (const input of ROUND_FOUR_KEPT)
+    test(`kept: ${JSON.stringify(input)}`, () => {
+      expect(redact(input)).toEqual({ text: input, redactions: [] });
+    });
+  test('a phone number after a full account number is still kept', () => {
+    expect(redact('Account number 31926819 020 7946 0958').text).toBe(
+      'Account number [REDACTED:BANK_ACCOUNT] 020 7946 0958',
+    );
+  });
+});

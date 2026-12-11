@@ -105,8 +105,8 @@ function readDocx(bytes: Uint8Array): string {
 }
 
 /**
- * Stops reading once a document has more raw text than the limit allows. Normalization only removes characters,
- * so a text under the limit is never refused here unless three quarters of it is blank space.
+ * Stops reading once a document has more raw text than the limit allows. A text whose words fit is refused here
+ * only when about three quarters of it is blank space.
  */
 function guardLength(text: string | number): void {
   if ((typeof text === 'number' ? text : text.length) > RAW_TEXT_LIMIT)
@@ -125,6 +125,7 @@ function docxText(xml: string): string {
   // cell can be dropped without touching the text before them.
   const pieces: string[] = [];
   let length = 0;
+  let cellStart = 0;
   const add = (piece: string): void => {
     pieces.push(piece);
     length += piece.length;
@@ -138,9 +139,11 @@ function docxText(xml: string): string {
     if (close === -1) break;
     const tag = xml.slice(open + 1, close);
     at = close + 1;
-    if (tag === '/w:tc') {
+    if (tag === 'w:tc' || tag.startsWith('w:tc ')) {
+      cellStart = pieces.length;
+    } else if (tag === '/w:tc') {
       // The cells of a table row are one line, so "Sort code | 20-32-06" reads as it does in a PDF.
-      while (pieces.at(-1) === '\n') pieces.pop();
+      while (pieces.length > cellStart && pieces.at(-1) === '\n') pieces.pop();
       add('\t');
     } else if (tag === '/w:tr') {
       add('\n');

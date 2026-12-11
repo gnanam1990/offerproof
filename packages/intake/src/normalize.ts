@@ -35,6 +35,9 @@ export function normalizeText(input: string): string {
       .replace(CONTROL, '')
       .replace(INVISIBLE, '')
       // No real text stacks more than a few marks on a letter, and a long run makes composing them very slow.
+      // The halfwidth katakana sound marks are letters until NFKC turns them into combining marks.
+      .replace(/\uff9e/g, '\u3099')
+      .replace(/\uff9f/g, '\u309a')
       .replace(MARK_RUN, '$1')
       .normalize('NFKC')
       .replace(MARK_RUN, '$1')

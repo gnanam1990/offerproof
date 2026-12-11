@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test } from 'vitest';
 import { strToU8, zipSync } from 'fflate';
-import { IntakeError, MAX_FILE_BYTES, MAX_TEXT_CHARS, parseDocument, parseText } from '../src/index.js';
+import { IntakeError, MAX_FILE_BYTES, MAX_TEXT_CHARS, normalizeText, parseDocument, parseText } from '../src/index.js';
 
 const fixture = (name: string) => new Uint8Array(readFileSync(path.join(import.meta.dirname, 'fixtures', name)));
 
@@ -112,4 +112,12 @@ test('a DOCX table with hundreds of thousands of empty cells is refused quickly'
   const error = await refusal({ filename: 'a.docx', bytes: zipSync({ 'word/document.xml': strToU8(body) }) });
   expect(error.code).toBe('TEXT_TOO_LONG');
   expect(performance.now() - started).toBeLessThan(2000);
+});
+
+test('letters that turn into combining marks do not stall normalization either', async () => {
+  const text = 'a' + '\u0301\uff9e'.repeat(190_000);
+  const started = performance.now();
+  await parseDocument({ filename: 'a.txt', bytes: new TextEncoder().encode(text) }).catch(() => undefined);
+  expect(performance.now() - started).toBeLessThan(1000);
+  expect(normalizeText('\uff76\uff9e\uff78\uff9e \uff8a\uff9f')).toBe('\u30ac\u30b0 \u30d1');
 });
