@@ -1,6 +1,6 @@
 # M01: Domain types, state machines, database
 
-Status: SPECIFICATION_ONLY.
+Status: IMPLEMENTED_LOCAL_PASS (tests only).
 Depends on: M00.
 
 ## Goal
