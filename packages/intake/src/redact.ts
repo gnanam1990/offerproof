@@ -97,8 +97,9 @@ export function redact(input: string): RedactionResult {
   });
 
   // Numbers introduced by what they are. These run before the card rule: a long account number can pass a card check.
+  // After an account label the whole run of digits goes, however long and however it is separated.
   text = text.replace(
-    new RegExp(String.raw`(\b(?:account|acct|a\/c)\b${LABEL})\d(?:[ -]?\d){5,17}(?![ -]?\d)`, 'gi'),
+    new RegExp(String.raw`(\b(?:account|acct|a\/c)\b${LABEL})\d(?:[ ./-]?\d){5,}`, 'gi'),
     afterLabel('BANK_ACCOUNT'),
   );
   text = text.replace(
@@ -120,7 +121,7 @@ export function redact(input: string): RedactionResult {
 
   // Card: 13 to 19 digits in one run, or in the groupings cards are printed in, that pass the Luhn check.
   text = text.replace(
-    /(?<![\d-])(?:\d{13,19}|\d{4}([ -])\d{4}\1\d{4}\1\d{1,7}|\d{4}([ -])\d{6}\2\d{4,5})(?![ -]?\d)/g,
+    /(?<![\d.-])(?:\d{13,19}|\d{4}([ .-])\d{4}\1\d{4}\1\d{1,7}|\d{4}([ .-])\d{6}\2\d{4,5})(?![ .-]?\d)/g,
     (candidate) => (luhn(digitsOf(candidate)) ? mark('CARD') : candidate),
   );
 

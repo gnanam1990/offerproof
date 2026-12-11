@@ -69,3 +69,23 @@ test('a file name with a path in it is judged by its last part only', async () =
   const parsed = await parseDocument({ filename: '../../etc/offer.TXT', bytes: fixture('offer.txt') });
   expect(parsed.format).toBe('TXT');
 });
+
+test('a hostile DOCX body is read in linear time and cut off early', async () => {
+  // Many unclosed text runs made the earlier pattern-based reader quadratic.
+  const unclosed = zipSync({ 'word/document.xml': strToU8('<w:t>'.repeat(400_000)) });
+  const started = performance.now();
+  expect((await refusal({ filename: 'a.docx', bytes: unclosed })).code).toBe('EMPTY');
+  expect(performance.now() - started).toBeLessThan(2000);
+
+  const endless = zipSync({
+    'word/document.xml': strToU8('<w:p><w:r><w:t>' + 'a b '.repeat(2_000_000) + '</w:t></w:r></w:p>'),
+  });
+  expect((await refusal({ filename: 'a.docx', bytes: endless })).code).toBe('TEXT_TOO_LONG');
+});
+
+test('a tab-stop setting in a DOCX is not text', async () => {
+  const body =
+    '<w:p><w:pPr><w:tabs><w:tab w:val="left" w:pos="720"/></w:tabs></w:pPr><w:r><w:t>a</w:t><w:tab/><w:t>b</w:t><w:br w:type="page"/><w:t>c</w:t></w:r></w:p>';
+  const parsed = await parseDocument({ filename: 'a.docx', bytes: zipSync({ 'word/document.xml': strToU8(body) }) });
+  expect(parsed.text).toBe('a b\nc');
+});

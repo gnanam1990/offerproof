@@ -7,6 +7,8 @@ export const MAX_TEXT_CHARS = 100_000;
 const MAX_PDF_PAGES = 100;
 /** The most a DOCX body may unpack to. Guards against a small archive that expands to gigabytes. */
 const MAX_DOCX_XML_BYTES = 20 * 1024 * 1024;
+/** Raw text is cut off here, before normalization: whitespace can shrink, but not by more than this. */
+const RAW_TEXT_LIMIT = MAX_TEXT_CHARS * 4;
 
 export type DocumentFormat = 'TEXT' | 'TXT' | 'PDF' | 'DOCX';
 export interface ParsedDocument {
@@ -81,16 +83,41 @@ function readDocx(bytes: Uint8Array): string {
     throw new IntakeError('TYPE_MISMATCH', 'This file is named .docx but is not a Word document.');
   if (body.length > MAX_DOCX_XML_BYTES)
     throw new IntakeError('FILE_TOO_LARGE', 'The document is too large once unpacked.');
-  const xml = new TextDecoder('utf-8').decode(body);
-  // Text runs, tabs, line breaks and paragraph ends, in document order. `<w:tbl>` and friends do not match `<w:t>`.
-  const parts = xml.matchAll(
-    /<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>|<w:tab(?:\s[^>]*)?\/>|<w:(?:br|cr)(?:\s[^>]*)?\/>|<\/w:p>/g,
-  );
+  return docxText(new TextDecoder('utf-8').decode(body));
+}
+
+/** Stops reading once a document has far more raw text than could survive normalization under the limit. */
+function guardLength(text: string): void {
+  if (text.length > RAW_TEXT_LIMIT)
+    throw new IntakeError('TEXT_TOO_LONG', `The document has more than ${MAX_TEXT_CHARS} characters of text.`);
+}
+
+/**
+ * Text runs, tabs, line breaks and paragraph ends of a Word body, in document order. One pass with indexOf:
+ * the time is linear in the size of the XML whatever it contains.
+ */
+function docxText(xml: string): string {
   let text = '';
-  for (const part of parts) {
-    if (part[1] !== undefined) text += decodeXml(part[1]);
-    else if (part[0].startsWith('<w:tab')) text += '\t';
-    else text += '\n';
+  let at = 0;
+  for (;;) {
+    const open = xml.indexOf('<', at);
+    if (open === -1) break;
+    const close = xml.indexOf('>', open);
+    if (close === -1) break;
+    const tag = xml.slice(open + 1, close);
+    at = close + 1;
+    if (tag === 'w:t' || tag.startsWith('w:t ')) {
+      const end = xml.indexOf('</w:t>', at);
+      if (end === -1) break;
+      text += decodeXml(xml.slice(at, end));
+      at = end + '</w:t>'.length;
+      guardLength(text);
+    } else if (tag === 'w:tab/') {
+      // A tab typed in the text. `<w:tab w:val=… />` with attributes is a tab-stop setting, not text.
+      text += '\t';
+    } else if (tag === '/w:p' || /^w:(?:br|cr)[\s/]/.test(tag)) {
+      text += '\n';
+    }
   }
   return text;
 }
@@ -108,6 +135,7 @@ async function readPdf(bytes: Uint8Array): Promise<string> {
       const content = await (await pdf.getPage(number)).getTextContent();
       for (const item of content.items) if ('str' in item) text += item.str + (item.hasEOL ? '\n' : '');
       text += '\n';
+      guardLength(text);
     }
     return text;
   } catch (error) {

@@ -57,15 +57,15 @@ export const unwrapCaseKey = (master: Uint8Array, caseId: string, wrapped: Uint8
  * Errors name the file, never its contents.
  */
 export function readMasterKey(file: string): Uint8Array {
+  let mode: number;
   let content: string;
   try {
-    if ((statSync(file).mode & 0o077) !== 0) throw new Error('mode');
+    mode = statSync(file).mode;
     content = readFileSync(file, 'utf8').trim();
-  } catch (error) {
-    if (error instanceof Error && error.message === 'mode')
-      throw new Error(`The key file ${file} must be mode 0600: readable by its owner only`);
-    throw new Error(`The key file ${file} cannot be read`);
+  } catch (cause) {
+    throw new Error(`The key file ${file} cannot be read`, { cause });
   }
+  if ((mode & 0o077) !== 0) throw new Error(`The key file ${file} must be mode 0600: readable by its owner only`);
   const key = /^[0-9a-fA-F]{64}$/.test(content) ? Buffer.from(content, 'hex') : Buffer.from(content, 'base64');
   if (key.length !== KEY_BYTES) throw new Error(`The key file ${file} must hold exactly 32 bytes, as base64 or hex`);
   return key;
