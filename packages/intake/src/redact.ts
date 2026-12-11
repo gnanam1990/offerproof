@@ -261,7 +261,14 @@ export function redact(input: string): RedactionResult {
         // rest must be all there is on that line, or the number must already be in groups (and the label say
         // "number" or the groups be short) with three or more digits coming: "4 January" is not part of it.
         // An amount on the next line ("125,000 per annum") is not the rest of the number.
-        if (taken === groups.length - 1 && after === ',' && /\d/.test(all[offset + whole.length + 1] ?? '')) break;
+        // Only once the number is complete: a short start is still taken whole.
+        if (
+          total >= 6 &&
+          taken === groups.length - 1 &&
+          after === ',' &&
+          /\d/.test(all[offset + whole.length + 1] ?? '')
+        )
+          break;
         const column = parts[1] === '\n' && digitsOnlyLine(taken) && size(next) <= widest; // one group per line
         const more = total < 6 || (startedShort && column);
         const wraps = more || digitsOnlyLine(taken) || ((numbered || startedShort) && taken >= 2 && size(next) >= 3);
