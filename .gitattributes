@@ -1,2 +1,4 @@
 * text=auto eol=lf
 *.sql text eol=lf
+# Test fixtures are byte-exact inputs.
+packages/intake/test/fixtures/offer.* -text

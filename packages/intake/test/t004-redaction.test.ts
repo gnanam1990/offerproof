@@ -83,6 +83,13 @@ test('the fixture letter loses its account, sort code, card and insurance number
   for (const secret of ['31926819', '60-16-13', '4111', 'QQ 12 34 56 C']) expect(result.text).not.toContain(secret);
   expect(result.text).toContain('company number 09876543');
   expect(result.text).toContain('pay a refundable equipment deposit of GBP 250');
-  expect(result.text).toContain('Send the deposit to account number [REDACTED:BANK_ACCOUNT], sort code [REDACTED:SORT_CODE].');
-  expect(result.redactions.map((entry) => entry.kind).sort()).toEqual(['BANK_ACCOUNT', 'CARD', 'NATIONAL_ID', 'SORT_CODE']);
+  expect(result.text).toContain(
+    'Send the deposit to account number [REDACTED:BANK_ACCOUNT], sort code [REDACTED:SORT_CODE].',
+  );
+  expect(result.redactions.map((entry) => entry.kind).sort()).toEqual([
+    'BANK_ACCOUNT',
+    'CARD',
+    'NATIONAL_ID',
+    'SORT_CODE',
+  ]);
 });

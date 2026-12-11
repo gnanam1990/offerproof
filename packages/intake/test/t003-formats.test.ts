@@ -18,12 +18,12 @@ test('the three formats of the same letter give the same text', async () => {
 });
 
 test('pasted text goes through the same normalization', () => {
-  const pasted = '  Offer of   Employment \r\n\r\n\r\n\tDear Priya,​\r\nco­operate ﬁrst';
+  const pasted = '  Offer\u00a0of   Employment \r\n\r\n\r\n\tDear Priya,\u200b\r\nco\u00adoperate \ufb01rst';
   expect(normalizeText(pasted)).toBe('Offer of Employment\nDear Priya,\ncooperate first');
 });
 
 test('normalization is stable: doing it twice changes nothing', () => {
-  const once = normalizeText('Á  b\n\n\nc d\u0000e');
+  const once = normalizeText('A\u0301  b\n\n\nc\u2028d\u0000e');
   expect(normalizeText(once)).toBe(once);
   expect(once).toBe('Á b\nc\nde');
 });

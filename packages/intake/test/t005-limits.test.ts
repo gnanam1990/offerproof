@@ -36,7 +36,9 @@ test('a file whose content is not what its extension says is refused', async () 
   expect((await refusal({ filename: 'offer.docx', bytes: fixture('offer.pdf') })).code).toBe('TYPE_MISMATCH');
   expect((await refusal({ filename: 'offer.txt', bytes: fixture('offer.pdf') })).code).toBe('TYPE_MISMATCH');
   expect((await refusal({ filename: 'offer.txt', bytes: fixture('offer.docx') })).code).toBe('TYPE_MISMATCH');
-  expect((await refusal({ filename: 'offer.txt', bytes: new Uint8Array([0xff, 0xfe, 0x00, 0x41]) })).code).toBe('TYPE_MISMATCH');
+  expect((await refusal({ filename: 'offer.txt', bytes: new Uint8Array([0xff, 0xfe, 0x00, 0x41]) })).code).toBe(
+    'TYPE_MISMATCH',
+  );
   const zipWithoutWord = zipSync({ 'evil.txt': strToU8('hello') });
   expect((await refusal({ filename: 'offer.docx', bytes: zipWithoutWord })).code).toBe('TYPE_MISMATCH');
 });
@@ -45,7 +47,9 @@ test('a broken PDF or DOCX is refused, not crashed on', async () => {
   const brokenPdf = new TextEncoder().encode('%PDF-1.4\nthis is not really a pdf');
   expect((await refusal({ filename: 'offer.pdf', bytes: brokenPdf })).code).toBe('UNREADABLE');
   const brokenDocx = fixture('offer.docx').slice(0, 200);
-  expect(['UNREADABLE', 'TYPE_MISMATCH']).toContain((await refusal({ filename: 'offer.docx', bytes: brokenDocx })).code);
+  expect(['UNREADABLE', 'TYPE_MISMATCH']).toContain(
+    (await refusal({ filename: 'offer.docx', bytes: brokenDocx })).code,
+  );
 });
 
 test('a small DOCX that unpacks to something huge is refused', async () => {
