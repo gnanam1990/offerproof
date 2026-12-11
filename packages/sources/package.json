@@ -1,0 +1,10 @@
+{
+  "name": "@offerproof/sources",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Adapters for paid sources in the Kite catalog.",
+  "exports": {
+    ".": "./src/index.ts"
+  }
+}

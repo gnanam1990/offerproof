@@ -1,0 +1,10 @@
+{
+  "name": "@offerproof/db",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Database schema, migrations and repositories.",
+  "exports": {
+    ".": "./src/index.ts"
+  }
+}

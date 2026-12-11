@@ -1,0 +1,10 @@
+{
+  "name": "@offerproof/core",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Types, state machines, verdict rules and plan policy (pure code).",
+  "exports": {
+    ".": "./src/index.ts"
+  }
+}

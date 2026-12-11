@@ -1,0 +1,10 @@
+{
+  "name": "@offerproof/card",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Proof card signing and verification.",
+  "exports": {
+    ".": "./src/index.ts"
+  }
+}

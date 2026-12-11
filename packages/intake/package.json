@@ -1,0 +1,10 @@
+{
+  "name": "@offerproof/intake",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Document parsing and redaction.",
+  "exports": {
+    ".": "./src/index.ts"
+  }
+}
