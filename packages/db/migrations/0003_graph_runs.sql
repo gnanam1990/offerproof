@@ -4,9 +4,24 @@
 ALTER TABLE graph_runs ADD COLUMN case_id TEXT REFERENCES cases (id);
 CREATE INDEX graph_runs_case ON graph_runs (case_id);
 
+-- A run is inserted once. A deleted case takes no new output: a run still under way when its case was deleted
+-- is recorded without one.
+CREATE TRIGGER graph_runs_insert_is_new BEFORE INSERT ON graph_runs
+WHEN EXISTS (SELECT 1 FROM graph_runs WHERE id = NEW.id)
+  OR (NEW.output_json IS NOT NULL AND (SELECT state FROM cases WHERE id = NEW.case_id) IS 'DELETED')
+BEGIN
+  SELECT RAISE(ABORT, 'a graph run is inserted once, and a deleted case takes no output');
+END;
+
+CREATE TRIGGER graph_runs_stay BEFORE DELETE ON graph_runs
+BEGIN
+  SELECT RAISE(ABORT, 'a graph run is never deleted');
+END;
+
 -- A valid run has an output; a run that was not valid keeps none.
 CREATE TRIGGER graph_runs_insert_is_whole BEFORE INSERT ON graph_runs
 WHEN (NEW.valid = 1) IS NOT (NEW.output_json IS NOT NULL)
+  OR json_type(NEW.output_json) IS 'null'
 BEGIN
   SELECT RAISE(ABORT, 'a graph run keeps an output exactly when it is valid');
 END;
