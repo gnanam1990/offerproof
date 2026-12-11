@@ -61,13 +61,18 @@ const squash = (text: string): string => text.normalize('NFKC').replace(/\s+/g, 
 const plainQuotes = (text: string): string =>
   text.replace(/[\u2018\u2019\u201b\u2032]/g, "'").replace(/[\u201c\u201d\u2033]/g, '"');
 
-/** True when `value` stands in `text` as whole words: not as a piece of a longer word or number. */
+/**
+ * True when `value` stands in `text` as whole words: not as a piece of a longer word or number, and not as a
+ * piece of a name joined by a hyphen, a dot or an underscore ("freight.example" in "northwind-freight.example").
+ */
 function standsIn(text: string, value: string): boolean {
   const inWord = (char: string | undefined): boolean => char !== undefined && /[\p{L}\p{N}]/u.test(char);
+  const joins = (char: string | undefined): boolean => char === '-' || char === '.' || char === '_';
   for (let at = text.indexOf(value); at !== -1; at = text.indexOf(value, at + 1)) {
-    const before = text[at - 1];
-    const after = text[at + value.length];
-    if (!(inWord(before) && inWord(value[0])) && !(inWord(after) && inWord(value[value.length - 1]))) return true;
+    const end = at + value.length;
+    const before = inWord(text[at - 1]) || (joins(text[at - 1]) && inWord(text[at - 2]));
+    const after = inWord(text[end]) || (joins(text[end]) && inWord(text[end + 1]));
+    if (!(before && inWord(value[0])) && !(after && inWord(value[value.length - 1]))) return true;
   }
   return false;
 }
