@@ -326,3 +326,22 @@ test('consent is checked again at RESERVED, and must name the claim type', () =>
   // c2 is still live but is about something else.
   expect(() => w.repo.lookups.setState('lp', 'PLANNED', 'RESERVED')).toThrow(/consent/);
 });
+
+test('nothing is captured after the reserve was released', () => {
+  w.run('case-1');
+  w.send('l1', 20);
+  w.repo.lookups.setState('l1', 'SENT', 'SOURCE_ERROR');
+  w.entry('RELEASE', 'e1', 'l1', 20);
+  expect(() => w.entry('CAPTURE', 'e2', 'l1', 5)).toThrow(/needs a reserve/);
+  expect(spent()).toBe(0);
+});
+
+test('the capture of another lookup does not count as the capture of this one', () => {
+  w.run('case-1');
+  w.send('l1', 5);
+  w.send('l2', 5);
+  w.repo.lookups.setState('l1', 'SENT', 'OK');
+  w.repo.lookups.setState('l2', 'SENT', 'OK');
+  w.entry('CAPTURE', 'e1', 'l2', 5);
+  expect(() => w.entry('RELEASE', 'e2', 'l1', 5)).toThrow(/captured before/);
+});

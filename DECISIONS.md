@@ -23,3 +23,5 @@
 - "Deleted" for a case is a state. Removing a person's data on request (document text, evidence, referee contact) is designed in M02 and M11; the rows of cases, claims, lookups, consents and the ledger stay.
 - A lookup needs a reserve of at least 1 cent before it can be sent, so a free source cannot be called through the ledger. If a source is free, M06 needs a path that skips the reserve.
 - Ledger order M06 must follow, enforced by the database: capture before release for a lookup that came back OK; a release returns exactly the reserve minus the capture, once. For a lookup that ended in SOURCE_ERROR the database accepts either a capture or a release: M06 decides from the payment receipt.
+- M06 must not move a lookup to OK unless at least 1 cent was charged: an OK lookup settles only through a capture.
+- A recorded verdict can still be cleared with a plain update (`verdict = NULL`) while the claim state stays final; the state is the source of truth. Tie the two in M08, which writes verdicts.
