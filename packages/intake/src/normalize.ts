@@ -2,7 +2,9 @@
 // Hangul and Khmer fillers, the blank Braille cell.
 const INVISIBLE = /\p{Cf}|\u034f|ᅟ|ᅠ|឴|឵|\u180e|⠀|ㅤ|ﾠ|[\ufe00-\ufe0f]/gu;
 const DASHES = /[\u2010-\u2015\u2212\ufe58\ufe63\uff0d]/g;
-const MARK_RUN = /(\p{M}{8})\p{M}+/gu;
+// Combining marks, and the Kirat Rai vowel signs: letters, but the only ones outside Hangul that compose with
+// what stands before them, which is what makes a long run slow.
+const MARK_RUN = /([\p{M}\u{16d63}\u{16d67}-\u{16d6a}]{8})[\p{M}\u{16d63}\u{16d67}-\u{16d6a}]+/gu;
 const OTHER_DIGIT = /(?![0-9])\p{Nd}/gu;
 const IS_DIGIT = /^\p{Nd}$/u;
 // eslint-disable-next-line no-control-regex -- removing control characters is the point

@@ -342,3 +342,35 @@ describe('cases found by the fourth review round', () => {
     );
   });
 });
+
+// Fifth review round.
+describe('cases found by the fifth review round', () => {
+  test('the line after an account number is left alone', () => {
+    expect(redact('A/C No. 50100123456789\n18,00,000 per annum').text).toBe(
+      'A/C No. [REDACTED:BANK_ACCOUNT]\n18,00,000 per annum',
+    );
+    expect(redact('Account No: 50100123456789\n4 January 2027 is your date of joining').text).toBe(
+      'Account No: [REDACTED:BANK_ACCOUNT]\n4 January 2027 is your date of joining',
+    );
+    expect(redact('Account number: 13579246\n12 MG Road').text).toBe(
+      'Account number: [REDACTED:BANK_ACCOUNT]\n12 MG Road',
+    );
+  });
+  for (const input of [
+    'Account: 2012 3456 7890',
+    'A/C: 2001 2345 6789',
+    'Bank account: 1990 1234 5678',
+    'Account: 2012\n3456 7890',
+    'Account: 07-01-16 1357 9246',
+    'GB29-NWBK-6016-\n1331-9268-19',
+  ])
+    test(`removed: ${JSON.stringify(input)}`, () => {
+      const result = redact(input);
+      expect(result.text).not.toMatch(/\d{4}/);
+      expect(result.redactions.length).toBeGreaterThan(0);
+    });
+  for (const input of ['Account 2019 2020 2021 2022', 'Account: 2019-06-01', 'Key account 2019-2023'])
+    test(`kept: ${JSON.stringify(input)}`, () => {
+      expect(redact(input)).toEqual({ text: input, redactions: [] });
+    });
+});

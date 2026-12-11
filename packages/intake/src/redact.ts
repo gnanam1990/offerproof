@@ -87,10 +87,10 @@ const TAIL_REQUIRED = String.raw`${BRACKET}(?:[ \n]{0,2}${NUMBER_WORD}${BRACKET}
 const GAP = String.raw`[ \n]{0,2}`;
 const labelled = (label: string, value: string, tail = TAIL): RegExp =>
   new RegExp(String.raw`(\b(?:${label})(?![a-z])${tail}${GAP})(${value})`, 'gi');
-/** The label ended in a number word or a separator: what follows is certainly meant as its value. */
 /** The label carries a number word: what follows is a number even if it looks like a year or a date. */
 const NUMBER_LABEL =
   /(?:number|num\.?|no\.?|nr\.?|#)[ \n]{0,2}(?:\([^)\n]{0,12}\))?[ \n]{0,2}(?:is)?[ \n]{0,2}(?:\.{2,}|[:=|-]{1,2}(?:[ ]-)?)?[ \n]{0,2}$/i;
+/** The label ended in a number word or a separator: what follows is certainly meant as its value. */
 const STRONG_LABEL = /(?:number|num\.?|no\.?|nr\.?|#|is|[:=|-]|\.\.)[ \n]{0,2}$/i;
 
 // Card numbers start with one of a few prefixes. A row of years (19xx, 20xx) or small amounts does not.
@@ -153,18 +153,21 @@ export function redact(input: string): RedactionResult {
 
   // IBAN: two letters, two check digits, then groups. The longest prefix that passes the mod-97 check is taken,
   // so a following word is not swallowed.
-  text = text.replace(/\b[a-z]{2}\d{2}(?:[ \n-]?[a-z0-9]{4}){2,7}(?:[ \n-]?[a-z0-9]{1,3})?\b/gi, (candidate) => {
-    const parts = candidate.split(/([ \n-])/); // groups at even positions, separators at odd ones
-    for (let keep = parts.length; keep > 0; keep -= 2) {
-      const compact = parts
-        .slice(0, keep)
-        .filter((_part, index) => index % 2 === 0)
-        .join('')
-        .toUpperCase();
-      if (ibanValid(compact)) return mark('IBAN') + parts.slice(keep).join('');
-    }
-    return candidate;
-  });
+  text = text.replace(
+    /\b[a-z]{2}\d{2}(?:(?:-\n|[ \n-])?[a-z0-9]{4}){2,7}(?:(?:-\n|[ \n-])?[a-z0-9]{1,3})?\b/gi,
+    (candidate) => {
+      const parts = candidate.split(/(-\n|[ \n-])/); // groups at even positions, separators at odd ones
+      for (let keep = parts.length; keep > 0; keep -= 2) {
+        const compact = parts
+          .slice(0, keep)
+          .filter((_part, index) => index % 2 === 0)
+          .join('')
+          .toUpperCase();
+        if (ibanValid(compact)) return mark('IBAN') + parts.slice(keep).join('');
+      }
+      return candidate;
+    },
+  );
 
   // Numbers introduced by what they are. These run before the card rule: a long account number can pass a card check.
   // The value is the first run of digits (dots, slashes and dashes inside it included), however long, and the
@@ -172,26 +175,30 @@ export function redact(input: string): RedactionResult {
   // long groups after a long one ("203206 13579246"). A date or a phone number after the number is left alone.
   // After the bare word "account", with no "number" or ":" to say a number follows, years and dates are left too.
   const account = (whole: string, label: string, run: string): string => {
-    const parts = run.split(/([ \n])/); // groups at even positions, separators at odd ones
+    // Groups at even positions, separators at odd ones. A line break after a hyphen is inside a group.
+    const parts = run.split(/( |(?<!-)\n)/);
     const groups = parts.filter((_part, index) => index % 2 === 0);
     const size = (group: string | undefined): number => digitsOf(group ?? '').length;
     const strong = STRONG_LABEL.test(label);
     const numbered = NUMBER_LABEL.test(label);
-    // "Key account 2019-2023", "Account: 2019-06-01". Not when the label says "number", and not when a long number
-    // follows: "Account 01-10-01 12345678" is a sort code and an account number.
-    if (!numbered && yearsOrDate(groups[0] as string) && !groups.slice(1).some((group) => size(group) >= 6))
-      return whole;
+    const digitsFrom = (at: number): number => groups.slice(at).reduce((sum, group) => sum + size(group), 0);
+    // "Key account 2019-2023", "Account: 2019-06-01", "Account 2019 2020 2021". Not when the label says "number",
+    // and not when a number follows: "Account 01-10-01 12345678" and "Account: 2012 3456 7890" are bank details.
+    if (!numbered && yearsOrDate(groups[0] as string) && (groups.every(yearsOrDate) || digitsFrom(1) < 6)) return whole;
     let taken = 1;
     let total = size(groups[0]);
     let widest = total;
     const startedShort = total < 6;
+    const grouped = digitsFrom(1) >= 6;
     while (taken < groups.length) {
       const next = groups[taken] as string;
+      const sameLine = parts[taken * 2 - 1] === ' ';
       const fits = startedShort
         ? size(next) <= widest || (strong && total < 6)
-        : // After a full number: another long group, or after "number" anything but a phone number ("020 ...").
-          size(next) >= 6 || (numbered && !next.startsWith('0'));
-      if (!fits || (taken > 0 && size(next) > 4 && yearsOrDate(next))) break;
+        : // After a full number: another long group, or on the same line the rest of a grouped number. Not a phone
+          // number ("020 ..."), and not the start of the next line ("4 January 2027").
+          size(next) >= 6 || (sameLine && !next.startsWith('0') && (numbered || grouped));
+      if (!fits || (size(next) > 4 && yearsOrDate(next))) break;
       total += size(next);
       widest = Math.max(widest, size(next));
       taken += 1;

@@ -121,3 +121,27 @@ test('letters that turn into combining marks do not stall normalization either',
   expect(performance.now() - started).toBeLessThan(1000);
   expect(normalizeText('\uff76\uff9e\uff78\uff9e \uff8a\uff9f')).toBe('\u30ac\u30b0 \u30d1');
 });
+
+test('letters that compose with the letter before them do not stall normalization', () => {
+  const started = performance.now();
+  normalizeText('a' + '\u{16D68}'.repeat(199_999));
+  normalizeText('a' + ('\u{16D68}'.repeat(8) + '\u0301').repeat(40_000));
+  expect(performance.now() - started).toBeLessThan(1000);
+});
+
+test('no other letter composes with what stands before it', () => {
+  // Outside Hangul, a code point that ends a canonical decomposition and is not a combining mark can be repeated
+  // to make composing slow. If a Unicode upgrade adds one, this fails and MARK_RUN in normalize.ts needs it.
+  const known = new Set([0x16d63, 0x16d67, 0x16d68, 0x16d69, 0x16d6a]);
+  const found: string[] = [];
+  for (let code = 0x80; code <= 0x10ffff; code += 1) {
+    if (code >= 0xd800 && code <= 0xdfff) continue;
+    if (code >= 0xac00 && code <= 0xd7a3) continue; // Hangul syllables: handled by arithmetic, bounded
+    const parts = [...String.fromCodePoint(code).normalize('NFD')];
+    if (parts.length < 2) continue;
+    const last = parts.at(-1) as string;
+    const lastCode = last.codePointAt(0) as number;
+    if (!/^\p{M}$/u.test(last) && !known.has(lastCode)) found.push(lastCode.toString(16));
+  }
+  expect([...new Set(found)]).toEqual([]);
+});
