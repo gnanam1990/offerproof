@@ -1,0 +1,10 @@
+{
+  "name": "@offerproof/broker",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "The only process that runs the Kite Passport CLI.",
+  "exports": {
+    ".": "./src/index.ts"
+  }
+}
