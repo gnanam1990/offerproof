@@ -1,5 +1,5 @@
 // T-002: migrations apply to an empty file and are repeatable.
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, expect, test } from 'vitest';
@@ -84,5 +84,89 @@ test('a migration that fails part-way leaves nothing behind', () => {
     expect(db.prepare('SELECT count(*) AS n FROM schema_migrations').get()).toEqual({ n: 0 });
   } finally {
     rmSync(bad, { recursive: true, force: true });
+  }
+});
+
+/** Runs `work` with a scratch migrations directory holding the given files. */
+function withMigrations(files: Record<string, string>, work: (dir: string) => void): void {
+  const scratch = mkdtempSync(path.join(tmpdir(), 'offerproof-migrations-'));
+  try {
+    for (const [name, sql] of Object.entries(files)) writeFileSync(path.join(scratch, name), sql);
+    work(scratch);
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+}
+const REAL_DIR = path.resolve(import.meta.dirname, '..', 'migrations');
+
+test('a file edited after it was applied is refused', () => {
+  withMigrations({ '0001_a.sql': 'CREATE TABLE a (id TEXT);' }, (scratch) => {
+    migrate(db, { dir: scratch });
+    writeFileSync(path.join(scratch, '0001_a.sql'), 'CREATE TABLE a (id TEXT, more TEXT);');
+    expect(() => migrate(db, { dir: scratch })).toThrow(/changed after it was applied/);
+  });
+});
+
+test('a checkout with Windows line endings is the same migration', () => {
+  const scratch = mkdtempSync(path.join(tmpdir(), 'offerproof-crlf-'));
+  try {
+    migrate(db);
+    cpSync(REAL_DIR, scratch, { recursive: true });
+    for (const name of readdirSync(scratch)) {
+      const file = path.join(scratch, name);
+      writeFileSync(file, readFileSync(file, 'utf8').replace(/\n/g, '\r\n'));
+    }
+    expect(migrate(db, { dir: scratch })).toEqual([]);
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+});
+
+test('a migration that ends the transaction itself is refused before it runs', () => {
+  for (const sql of [
+    'CREATE TABLE a (id TEXT); COMMIT; CREATE TABLE b (id TEXT);',
+    'BEGIN; CREATE TABLE a (id TEXT);',
+    'ROLLBACK;',
+  ])
+    withMigrations({ '0001_a.sql': sql }, (scratch) => {
+      expect(() => migrate(db, { dir: scratch })).toThrow(/must not start or end a transaction/);
+      expect(db.prepare("SELECT count(*) AS n FROM sqlite_master WHERE name IN ('a', 'b')").get()).toEqual({ n: 0 });
+    });
+});
+
+test('a trigger body is not mistaken for transaction control', () => {
+  const sql =
+    "CREATE TABLE a (id TEXT);\nCREATE TRIGGER t BEFORE DELETE ON a\nBEGIN\n  SELECT RAISE(ROLLBACK, 'no');\nEND;\n-- COMMIT; in a comment";
+  withMigrations({ '0001_a.sql': sql }, (scratch) => expect(migrate(db, { dir: scratch })).toEqual(['0001_a.sql']));
+});
+
+test('badly named, duplicate, late and missing files are errors, not silence', () => {
+  for (const name of ['0002-dash.sql', '0003_Upper.sql', '4_short.sql', '00005_long.sql', '0006_x.SQL'])
+    withMigrations({ [name]: 'SELECT 1;' }, (scratch) =>
+      expect(() => migrate(db, { dir: scratch })).toThrow(/not named like/),
+    );
+  withMigrations({ '0001_a.sql': 'SELECT 1;', '0001_b.sql': 'SELECT 1;' }, (scratch) =>
+    expect(() => migrate(db, { dir: scratch })).toThrow(/share the number/),
+  );
+  withMigrations(
+    { '0001_a.sql': 'CREATE TABLE a (id TEXT);', '0003_c.sql': 'CREATE TABLE c (id TEXT);' },
+    (scratch) => {
+      migrate(db, { dir: scratch });
+      writeFileSync(path.join(scratch, '0002_b.sql'), 'CREATE TABLE b (id TEXT);');
+      expect(() => migrate(db, { dir: scratch })).toThrow(/sorts before/);
+      rmSync(path.join(scratch, '0002_b.sql'));
+      rmSync(path.join(scratch, '0003_c.sql'));
+      expect(() => migrate(db, { dir: scratch })).toThrow(/has no file/);
+    },
+  );
+});
+
+test('a second connection that starts at the same moment does not apply a migration twice', () => {
+  const other = openDatabase(path.join(dir, 'test.sqlite'));
+  try {
+    migrate(db);
+    expect(migrate(other)).toEqual([]);
+  } finally {
+    other.close();
   }
 });

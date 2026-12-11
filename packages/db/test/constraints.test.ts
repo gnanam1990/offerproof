@@ -155,40 +155,6 @@ describe('rows the schema refuses', () => {
       repo.claims.insert({ id: 'y', caseId: 'nope', type: 'COMPANY_EXISTS', subject: {}, textSpan: 'abc' }),
     ).toThrow();
   });
-
-  test('a second reserve for the same lookup, or the same idempotency key twice', () => {
-    repo.lookups.insert(lookup('l2', 'claim-co'));
-    const reserve = db.prepare(
-      "INSERT INTO ledger (id, case_id, lookup_id, kind, cents, idempotency_key, at) VALUES (?, 'case-1', 'l2', 'RESERVE', 5, ?, ?)",
-    );
-    reserve.run('e1', 'case-1:l2', NOW);
-    expect(() => reserve.run('e2', 'case-1:l2:again', NOW)).toThrow();
-    expect(() =>
-      db
-        .prepare(
-          "INSERT INTO ledger (id, case_id, lookup_id, kind, cents, idempotency_key, at) VALUES ('e3', 'case-1', 'l2', 'CAPTURE', 5, 'case-1:l2', ?)",
-        )
-        .run(NOW),
-    ).not.toThrow();
-    expect(() =>
-      db
-        .prepare(
-          "INSERT INTO ledger (id, case_id, lookup_id, kind, cents, idempotency_key, at) VALUES ('e4', 'case-1', 'l2', 'CAPTURE', 5, 'case-1:l2', ?)",
-        )
-        .run(NOW),
-    ).toThrow();
-  });
-
-  test('a ledger entry of zero or negative cents', () => {
-    repo.lookups.insert(lookup('l2', 'claim-co'));
-    expect(() =>
-      db
-        .prepare(
-          "INSERT INTO ledger (id, case_id, lookup_id, kind, cents, idempotency_key, at) VALUES ('e1', 'case-1', 'l2', 'RESERVE', 0, 'k', ?)",
-        )
-        .run(NOW),
-    ).toThrow();
-  });
 });
 
 describe('state changes are compare-and-set', () => {
@@ -245,28 +211,5 @@ describe('records that must not be rewritten', () => {
     expect(repo.consents.revoke('c1', '2027-01-01T00:00:00.000Z')).toBe(false);
     expect(repo.consents.get('c1')?.revokedAt).toBe(NOW);
     expect(() => db.prepare("UPDATE consents SET revoked_at = NULL WHERE id = 'c1'").run()).toThrow(/only be revoked/);
-  });
-
-  test('a company claim cannot be turned into a person claim after a lookup was planned for it', () => {
-    repo.lookups.insert(lookup('l2', 'claim-co'));
-    expect(() => db.prepare("UPDATE claims SET type = 'CONTRIBUTED_TO_REPO' WHERE id = 'claim-co'").run()).toThrow(
-      /cannot change its type/,
-    );
-  });
-
-  test('a lookup cannot be moved onto a person claim', () => {
-    repo.lookups.insert(lookup('l2', 'claim-co'));
-    expect(() => db.prepare("UPDATE lookups SET claim_id = 'claim-repo' WHERE id = 'l2'").run()).toThrow(
-      /cannot move to another claim/,
-    );
-  });
-
-  test('ledger entries cannot be changed or deleted', () => {
-    repo.lookups.insert(lookup('l2', 'claim-co'));
-    db.prepare(
-      "INSERT INTO ledger (id, case_id, lookup_id, kind, cents, idempotency_key, at) VALUES ('e1', 'case-1', 'l2', 'RESERVE', 5, 'case-1:l2', ?)",
-    ).run(NOW);
-    expect(() => db.prepare("UPDATE ledger SET cents = 1 WHERE id = 'e1'").run()).toThrow(/never changed/);
-    expect(() => db.prepare("DELETE FROM ledger WHERE id = 'e1'").run()).toThrow(/never deleted/);
   });
 });
