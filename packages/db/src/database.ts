@@ -38,11 +38,15 @@ const TRANSACTION_WORDS = new Set(['BEGIN', 'COMMIT', 'END', 'ROLLBACK', 'SAVEPO
 /**
  * True when a top-level statement of the script starts or ends a transaction. Reads the SQL token by token, so
  * string literals, quoted names and comments are skipped, and the BEGIN … END of a trigger body (with any
- * CASE … END inside it) is not mistaken for transaction control.
+ * CASE … END inside it) is not mistaken for transaction control. SAVEPOINT and RELEASE are refused too: a
+ * migration has no reason to manage transactions at all. Errs on the safe side in one known case: an unquoted
+ * column named `end` inside a trigger body reads as the end of the body; quote the name.
  */
 export function controlsTransaction(sql: string): boolean {
   let first: string | null = null; // first word of the current top-level statement
   let sawTrigger = false;
+  let position = 0; // which word of the statement we are at
+  let previous = '';
   let inTriggerBody = false;
   let caseDepth = 0;
   let i = 0;
@@ -78,8 +82,15 @@ export function controlsTransaction(sql: string): boolean {
       } else if (first === null) {
         if (TRANSACTION_WORDS.has(word)) return true;
         first = word;
-      } else if (first === 'CREATE' && word === 'TRIGGER') sawTrigger = true;
-      else if (sawTrigger && word === 'BEGIN') inTriggerBody = true;
+        position = 1;
+      } else {
+        position += 1;
+        // CREATE [TEMP|TEMPORARY] TRIGGER only: `trigger` and `begin` are also legal column names elsewhere.
+        const afterCreate = position === 2 || (position === 3 && (previous === 'TEMP' || previous === 'TEMPORARY'));
+        if (first === 'CREATE' && word === 'TRIGGER' && afterCreate) sawTrigger = true;
+        else if (sawTrigger && word === 'BEGIN') inTriggerBody = true;
+        previous = word;
+      }
     } else i += 1;
   }
   return false;

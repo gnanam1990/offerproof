@@ -71,6 +71,9 @@ BEGIN
   SELECT RAISE(ABORT, 'a case cannot change its id');
 END;
 
+-- In the three state-machine triggers the pair is wrapped in coalesce: UPDATE OR REPLACE ... SET state = NULL
+-- would otherwise slip past (NULL NOT IN is not true) and SQLite would then write the column default.
+
 -- Deleting a case is a state, not a missing row: the row stays so nothing can be inserted again under its id.
 CREATE TRIGGER cases_are_kept BEFORE DELETE ON cases
 BEGIN
@@ -79,7 +82,7 @@ END;
 
 CREATE TRIGGER cases_follow_the_state_machine BEFORE UPDATE OF state ON cases
 WHEN NEW.state IS NOT OLD.state
-  AND (OLD.state || '>' || NEW.state) NOT IN (
+  AND coalesce(OLD.state || '>' || NEW.state, '') NOT IN (
     'DRAFT>EXTRACTED', 'DRAFT>FAILED', 'DRAFT>DELETED',
     'EXTRACTED>PLANNED', 'EXTRACTED>DONE', 'EXTRACTED>FAILED', 'EXTRACTED>DELETED',
     'PLANNED>AWAITING_APPROVAL', 'PLANNED>FAILED', 'PLANNED>DELETED',
@@ -192,7 +195,7 @@ END;
 
 CREATE TRIGGER claims_follow_the_state_machine BEFORE UPDATE OF state ON claims
 WHEN NEW.state IS NOT OLD.state
-  AND (OLD.state || '>' || NEW.state) NOT IN (
+  AND coalesce(OLD.state || '>' || NEW.state, '') NOT IN (
     'EXTRACTED>CHECKING', 'EXTRACTED>NOT_CHECKED', 'EXTRACTED>REMOVED',
     'CHECKING>SUPPORTED', 'CHECKING>CONTRADICTED', 'CHECKING>UNVERIFIABLE', 'CHECKING>NOT_CHECKED'
   )
@@ -294,7 +297,7 @@ END;
 -- SENT is entered once and has no way back, so a lookup is sent at most one time.
 CREATE TRIGGER lookups_follow_the_state_machine BEFORE UPDATE OF state ON lookups
 WHEN NEW.state IS NOT OLD.state
-  AND (OLD.state || '>' || NEW.state) NOT IN (
+  AND coalesce(OLD.state || '>' || NEW.state, '') NOT IN (
     'PLANNED>RESERVED', 'PLANNED>SKIPPED',
     'RESERVED>SENT', 'RESERVED>SKIPPED',
     'SENT>OK', 'SENT>SOURCE_ERROR', 'SENT>UNKNOWN',
@@ -401,6 +404,26 @@ WHEN NEW.kind = 'RELEASE'
   AND (SELECT state FROM lookups WHERE id = NEW.lookup_id) IN ('RESERVED', 'SENT', 'UNKNOWN')
 BEGIN
   SELECT RAISE(ABORT, 'money is released only when the lookup is no longer on its way');
+END;
+
+-- A lookup that came back OK was paid for: its capture is booked before anything is released.
+CREATE TRIGGER ledger_capture_before_release_when_ok BEFORE INSERT ON ledger
+WHEN NEW.kind = 'RELEASE'
+  AND (SELECT state FROM lookups WHERE id = NEW.lookup_id) = 'OK'
+  AND NOT EXISTS (SELECT 1 FROM ledger WHERE lookup_id = NEW.lookup_id AND kind = 'CAPTURE')
+BEGIN
+  SELECT RAISE(ABORT, 'a paid lookup is captured before its reserve is released');
+END;
+
+-- There is one release per lookup, so it returns exactly what is left: a short release could never be completed.
+CREATE TRIGGER ledger_release_returns_the_rest BEFORE INSERT ON ledger
+WHEN NEW.kind = 'RELEASE'
+  AND NEW.cents IS NOT (
+    coalesce((SELECT cents FROM ledger WHERE lookup_id = NEW.lookup_id AND kind = 'RESERVE'), 0)
+    - coalesce((SELECT sum(cents) FROM ledger WHERE lookup_id = NEW.lookup_id AND kind = 'CAPTURE'), 0)
+  )
+BEGIN
+  SELECT RAISE(ABORT, 'a release returns exactly what is left of the reserve');
 END;
 
 -- A capture or a release settles a reserve of the same lookup, and together they never exceed it.
