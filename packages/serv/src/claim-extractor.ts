@@ -61,6 +61,17 @@ const squash = (text: string): string => text.normalize('NFKC').replace(/\s+/g, 
 const plainQuotes = (text: string): string =>
   text.replace(/[\u2018\u2019\u201b\u2032]/g, "'").replace(/[\u201c\u201d\u2033]/g, '"');
 
+/** True when `value` stands in `text` as whole words: not as a piece of a longer word or number. */
+function standsIn(text: string, value: string): boolean {
+  const inWord = (char: string | undefined): boolean => char !== undefined && /[\p{L}\p{N}]/u.test(char);
+  for (let at = text.indexOf(value); at !== -1; at = text.indexOf(value, at + 1)) {
+    const before = text[at - 1];
+    const after = text[at + value.length];
+    if (!(inWord(before) && inWord(value[0])) && !(inWord(after) && inWord(value[value.length - 1]))) return true;
+  }
+  return false;
+}
+
 export type ClaimExtraction =
   | {
       ok: true;
@@ -131,7 +142,7 @@ export async function extractClaims(options: {
     const subjectHolds = Object.entries(subject).every(
       ([key, value]) =>
         (SUBJECT_KEYS as readonly string[]).includes(key) &&
-        (INFERRED[key]?.test(value) || (value.length >= 2 && lower.includes(plainQuotes(value).toLowerCase()))),
+        (INFERRED[key]?.test(value) || (value.length >= 3 && standsIn(lower, plainQuotes(value).toLowerCase()))),
     );
     const identity = `${claim.type}\n${span}\n${JSON.stringify(subject)}`;
     if (!isClaimType(claim.type)) dropped.unknownType += 1;

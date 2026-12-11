@@ -157,6 +157,26 @@ describe('T-009: the filter after the graph', () => {
     ]);
   });
 
+  test('a subject value must stand in the document as whole words, not as a piece of one', async () => {
+    const subjects = [
+      { company_number: '0123' },
+      { company_number: '1234567' },
+      { company: 'Northwind Fr' },
+      { company: 'Lt' },
+      { domain: 'freight.example' },
+      { email: 'r@northwind-freight.example' },
+    ];
+    const kept = [{ company_number: '01234567' }, { domain: 'northwind-freight.example' }, { person: 'Mira Cole' }];
+    const { extract } = setup([
+      completed({
+        claims: [...subjects, ...kept].map((subject) => claim('COMPANY_EXISTS', 'Northwind Freight Ltd', subject)),
+      }),
+    ]);
+    const result = await extract();
+    expect(result).toMatchObject({ ok: true, dropped: { subjectNotInDocument: subjects.length } });
+    expect(result.ok && result.claims.map((c) => c.subject)).toEqual(kept);
+  });
+
   test('the same span with two different subjects is two claims', async () => {
     const { extract } = setup([
       completed({
