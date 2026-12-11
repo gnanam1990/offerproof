@@ -1,0 +1,13 @@
+Offer of Employment
+Northwind Logistics Ltd, company number 09876543
+14 Harbour Road, Leeds LS1 4AB, United Kingdom
+From: hr@northwind-logistics.example
+Dear Priya Raman,
+We are pleased to offer you the role of Operations Analyst.
+Your start date is 12 January 2027 and your salary is GBP 38,000 per year.
+Before your start date, pay a refundable equipment deposit of GBP 250.
+Send the deposit to account number 31926819, sort code 60-16-13.
+You may also pay by card 4111 1111 1111 1111.
+Please send your National Insurance number QQ 12 34 56 C to confirm.
+Yours sincerely,
+Dana Whitfield, Talent Team

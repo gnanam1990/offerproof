@@ -6,5 +6,9 @@
   "description": "Document parsing and redaction.",
   "exports": {
     ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "fflate": "0.8.4",
+    "unpdf": "3.0.0"
   }
 }

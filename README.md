@@ -6,7 +6,7 @@ Built for the Kite x SERV Builder Rewards (December 2026 to February 2027).
 
 ## Status
 
-The data model, the three state machines and the database rules exist and are tested. Nothing a user can run yet.
+The data model, the state machines, the database rules and document intake (parsing, redaction, sealed storage, `POST /v1/cases`) exist and are tested. There is no server entry point or sign-in yet, so nothing a user can run.
 
 |                      |                                                                                                                                                                                                                              |
 | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

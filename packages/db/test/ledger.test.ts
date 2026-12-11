@@ -147,7 +147,7 @@ test('no table has a hidden rowid a statement could name instead of the key', ()
       "SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name <> 'schema_migrations'",
     )
     .all();
-  expect(tables.length).toBe(11);
+  expect(tables.length).toBe(13);
   for (const table of tables) expect(String(table.sql), String(table.name)).toMatch(/WITHOUT ROWID/);
 });
 

@@ -20,6 +20,17 @@ import {
 } from '@offerproof/core';
 import type { Database } from './database.js';
 
+export interface StoredDocument {
+  caseId: string;
+  format: 'TEXT' | 'TXT' | 'PDF' | 'DOCX';
+  wrappedKey: Uint8Array;
+  textSealed: Uint8Array;
+  textChars: number;
+  redactions: { kind: string; count: number }[];
+  rawSealed: Uint8Array | null;
+  createdAt: string;
+}
+
 type Row = Record<string, unknown>;
 const text = (value: unknown): string => String(value);
 const textOrNull = (value: unknown): string | null => (value === null || value === undefined ? null : String(value));
@@ -162,6 +173,62 @@ export function createRepositories(db: Database) {
       setState(id: string, from: ClaimState, to: ClaimState): boolean {
         assertReachable('claim', reachable(nextClaimState, CLAIM_EVENTS, from, to), from, to);
         return setState('claims', id, from, to);
+      },
+    },
+    documents: {
+      /** Stores the wrapped case key and the sealed document together. Call inside the transaction that inserts the case. */
+      insert(input: {
+        caseId: string;
+        wrappedKey: Uint8Array;
+        format: 'TEXT' | 'TXT' | 'PDF' | 'DOCX';
+        textSealed: Uint8Array;
+        textChars: number;
+        redactions: readonly { kind: string; count: number }[];
+        rawSealed: Uint8Array | null;
+        createdAt: string;
+      }): void {
+        db.prepare('INSERT INTO case_keys (case_id, wrapped_key, created_at) VALUES (?, ?, ?)').run(
+          input.caseId,
+          input.wrappedKey,
+          input.createdAt,
+        );
+        db.prepare(
+          'INSERT INTO documents (case_id, format, text_sealed, text_chars, redactions_json, raw_sealed, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        ).run(
+          input.caseId,
+          input.format,
+          input.textSealed,
+          input.textChars,
+          JSON.stringify(input.redactions),
+          input.rawSealed,
+          input.createdAt,
+        );
+      },
+      /** The sealed document and the wrapped key that opens it, or null when there is none (or the case was deleted). */
+      get(caseId: string): StoredDocument | null {
+        const row = db
+          .prepare(
+            'SELECT d.*, k.wrapped_key FROM documents d JOIN case_keys k ON k.case_id = d.case_id WHERE d.case_id = ?',
+          )
+          .get(caseId);
+        if (!row) return null;
+        return {
+          caseId: text(row.case_id),
+          format: text(row.format) as StoredDocument['format'],
+          wrappedKey: row.wrapped_key as Uint8Array,
+          textSealed: row.text_sealed as Uint8Array,
+          textChars: Number(row.text_chars),
+          redactions: JSON.parse(text(row.redactions_json)) as StoredDocument['redactions'],
+          rawSealed: (row.raw_sealed as Uint8Array | null) ?? null,
+          createdAt: text(row.created_at),
+        };
+      },
+      /** Drops the kept original. True when there was one. */
+      dropRaw(caseId: string): boolean {
+        return (
+          db.prepare('UPDATE documents SET raw_sealed = NULL WHERE case_id = ? AND raw_sealed IS NOT NULL').run(caseId)
+            .changes === 1
+        );
       },
     },
     lookups: {

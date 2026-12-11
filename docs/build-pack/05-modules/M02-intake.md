@@ -1,6 +1,6 @@
 # M02: Document intake and redaction
 
-Status: SPECIFICATION_ONLY.
+Status: IMPLEMENTED_LOCAL_PASS (tests only).
 Depends on: M01.
 
 ## Goal
