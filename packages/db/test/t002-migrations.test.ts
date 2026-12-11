@@ -1,5 +1,5 @@
 // T-002: migrations apply to an empty file and are repeatable.
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, expect, test } from 'vitest';
@@ -70,4 +70,19 @@ test('the claim types in the database are the claim types in the code', () => {
   const rows = db.prepare('SELECT type, person_related FROM claim_types ORDER BY type').all();
   expect(rows.map((row) => row.type)).toEqual([...CLAIM_TYPES].sort());
   expect(rows.filter((row) => row.person_related === 1).map((row) => row.type)).toEqual([...PERSON_CLAIM_TYPES].sort());
+});
+
+test('a migration that fails part-way leaves nothing behind', () => {
+  const bad = mkdtempSync(path.join(tmpdir(), 'offerproof-bad-migration-'));
+  try {
+    writeFileSync(
+      path.join(bad, '0001_bad.sql'),
+      'CREATE TABLE half_done (id TEXT); CREATE TABLE half_done (id TEXT);',
+    );
+    expect(() => migrate(db, { dir: bad })).toThrow();
+    expect(db.prepare("SELECT count(*) AS n FROM sqlite_master WHERE name = 'half_done'").get()).toEqual({ n: 0 });
+    expect(db.prepare('SELECT count(*) AS n FROM schema_migrations').get()).toEqual({ n: 0 });
+  } finally {
+    rmSync(bad, { recursive: true, force: true });
+  }
 });

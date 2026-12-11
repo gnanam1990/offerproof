@@ -1,0 +1,190 @@
+import {
+  CASE_EVENTS,
+  CLAIM_EVENTS,
+  LOOKUP_EVENTS,
+  isClaimType,
+  nextCaseState,
+  nextClaimState,
+  nextLookupState,
+  reachable,
+  type Case,
+  type CaseKind,
+  type CaseState,
+  type Claim,
+  type ClaimState,
+  type ClaimType,
+  type Consent,
+  type Lookup,
+  type LookupState,
+  type Verdict,
+} from '@offerproof/core';
+import type { Database } from './database.js';
+
+type Row = Record<string, unknown>;
+const text = (value: unknown): string => String(value);
+const textOrNull = (value: unknown): string | null => (value === null || value === undefined ? null : String(value));
+const numberOrNull = (value: unknown): number | null => (value === null || value === undefined ? null : Number(value));
+
+function toCase(row: Row): Case {
+  return {
+    id: text(row.id),
+    kind: text(row.kind) as CaseKind,
+    ownerId: text(row.owner_id),
+    state: text(row.state) as CaseState,
+    capCents: Number(row.cap_cents),
+    spentCents: Number(row.spent_cents),
+    createdAt: text(row.created_at),
+    deletedAt: textOrNull(row.deleted_at),
+  };
+}
+
+function toClaim(row: Row): Claim {
+  return {
+    id: text(row.id),
+    caseId: text(row.case_id),
+    type: text(row.type) as ClaimType,
+    subject: JSON.parse(text(row.subject_json)) as Record<string, string>,
+    textSpan: text(row.text_span),
+    state: text(row.state) as ClaimState,
+    verdict: textOrNull(row.verdict) as Verdict | null,
+    verdictRule: textOrNull(row.verdict_rule),
+    verdictAt: textOrNull(row.verdict_at),
+  };
+}
+
+function toConsent(row: Row): Consent {
+  return {
+    id: text(row.id),
+    caseId: text(row.case_id),
+    subject: text(row.subject),
+    scope: JSON.parse(text(row.scope_json)) as ClaimType[],
+    textVersion: text(row.text_version),
+    acceptedAt: text(row.accepted_at),
+    revokedAt: textOrNull(row.revoked_at),
+  };
+}
+
+function toLookup(row: Row): Lookup {
+  return {
+    id: text(row.id),
+    claimId: text(row.claim_id),
+    serviceId: text(row.service_id),
+    requestDigest: text(row.request_digest),
+    state: text(row.state) as LookupState,
+    priceCents: numberOrNull(row.price_cents),
+    createdAt: text(row.created_at),
+    startedAt: textOrNull(row.started_at),
+    finishedAt: textOrNull(row.finished_at),
+  };
+}
+
+/** Refuses a state change that no single event of the machine allows. Which event applies is the caller's business. */
+function assertReachable(what: string, ok: boolean, from: string, to: string): void {
+  if (!ok) throw new Error(`Illegal ${what} transition ${from} → ${to}`);
+}
+
+/**
+ * Plain reads and writes. No business decisions are made here; the only rule applied is that a state change must be
+ * one the state machine allows, and it is written compare-and-set so two writers cannot both win.
+ */
+export function createRepositories(db: Database) {
+  const setState = (table: 'cases' | 'claims' | 'lookups', id: string, from: string, to: string): boolean =>
+    db.prepare(`UPDATE ${table} SET state = ? WHERE id = ? AND state = ?`).run(to, id, from).changes === 1;
+
+  return {
+    cases: {
+      insert(input: { id: string; kind: CaseKind; ownerId: string; capCents: number; createdAt: string }): void {
+        db.prepare('INSERT INTO cases (id, kind, owner_id, cap_cents, created_at) VALUES (?, ?, ?, ?, ?)').run(
+          input.id,
+          input.kind,
+          input.ownerId,
+          input.capCents,
+          input.createdAt,
+        );
+      },
+      get(id: string): Case | null {
+        const row = db.prepare('SELECT * FROM cases WHERE id = ?').get(id);
+        return row ? toCase(row) : null;
+      },
+      /** True when this call moved the case; false when it was no longer in `from`. */
+      setState(id: string, from: CaseState, to: CaseState): boolean {
+        assertReachable('case', reachable(nextCaseState, CASE_EVENTS, from, to), from, to);
+        return setState('cases', id, from, to);
+      },
+    },
+    consents: {
+      insert(input: {
+        id: string;
+        caseId: string;
+        subject: string;
+        scope: readonly ClaimType[];
+        textVersion: string;
+        acceptedAt: string;
+      }): void {
+        if (input.scope.length === 0 || !input.scope.every((type) => isClaimType(type)))
+          throw new Error('A consent scope must be a non-empty list of known claim types');
+        db.prepare(
+          'INSERT INTO consents (id, case_id, subject, scope_json, text_version, accepted_at) VALUES (?, ?, ?, ?, ?, ?)',
+        ).run(input.id, input.caseId, input.subject, JSON.stringify(input.scope), input.textVersion, input.acceptedAt);
+      },
+      get(id: string): Consent | null {
+        const row = db.prepare('SELECT * FROM consents WHERE id = ?').get(id);
+        return row ? toConsent(row) : null;
+      },
+      /** True when this call revoked it; false when it was already revoked or does not exist. */
+      revoke(id: string, at: string): boolean {
+        return (
+          db.prepare('UPDATE consents SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL').run(at, id).changes === 1
+        );
+      },
+    },
+    claims: {
+      insert(input: {
+        id: string;
+        caseId: string;
+        type: ClaimType;
+        subject: Readonly<Record<string, string>>;
+        textSpan: string;
+      }): void {
+        db.prepare('INSERT INTO claims (id, case_id, type, subject_json, text_span) VALUES (?, ?, ?, ?, ?)').run(
+          input.id,
+          input.caseId,
+          input.type,
+          JSON.stringify(input.subject),
+          input.textSpan,
+        );
+      },
+      listByCase(caseId: string): Claim[] {
+        return db.prepare('SELECT * FROM claims WHERE case_id = ? ORDER BY id').all(caseId).map(toClaim);
+      },
+      setState(id: string, from: ClaimState, to: ClaimState): boolean {
+        assertReachable('claim', reachable(nextClaimState, CLAIM_EVENTS, from, to), from, to);
+        return setState('claims', id, from, to);
+      },
+    },
+    lookups: {
+      /** The database refuses this insert when the claim is about a person and no live consent covers it. */
+      insert(input: {
+        id: string;
+        claimId: string;
+        serviceId: string;
+        requestDigest: string;
+        createdAt: string;
+      }): void {
+        db.prepare(
+          'INSERT INTO lookups (id, claim_id, service_id, request_digest, created_at) VALUES (?, ?, ?, ?, ?)',
+        ).run(input.id, input.claimId, input.serviceId, input.requestDigest, input.createdAt);
+      },
+      get(id: string): Lookup | null {
+        const row = db.prepare('SELECT * FROM lookups WHERE id = ?').get(id);
+        return row ? toLookup(row) : null;
+      },
+      setState(id: string, from: LookupState, to: LookupState): boolean {
+        assertReachable('lookup', reachable(nextLookupState, LOOKUP_EVENTS, from, to), from, to);
+        return setState('lookups', id, from, to);
+      },
+    },
+  };
+}
+
+export type Repositories = ReturnType<typeof createRepositories>;

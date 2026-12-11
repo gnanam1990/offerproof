@@ -11,12 +11,30 @@ beforeEach(() => {
   migrate(db);
   repo = createRepositories(db);
   repo.cases.insert({ id: 'case-1', kind: 'CANDIDATE', ownerId: 'owner-1', capCents: 50, createdAt: NOW });
-  repo.claims.insert({ id: 'claim-repo', caseId: 'case-1', type: 'CONTRIBUTED_TO_REPO', subject: { repo: 'a/b' }, textSpan: 'Contributed to a/b' });
-  repo.claims.insert({ id: 'claim-co', caseId: 'case-1', type: 'COMPANY_EXISTS', subject: { name: 'Acme Ltd' }, textSpan: 'Acme Ltd' });
+  repo.claims.insert({
+    id: 'claim-repo',
+    caseId: 'case-1',
+    type: 'CONTRIBUTED_TO_REPO',
+    subject: { repo: 'a/b' },
+    textSpan: 'Contributed to a/b',
+  });
+  repo.claims.insert({
+    id: 'claim-co',
+    caseId: 'case-1',
+    type: 'COMPANY_EXISTS',
+    subject: { name: 'Acme Ltd' },
+    textSpan: 'Acme Ltd',
+  });
 });
 afterEach(() => db.close());
 
-const lookup = (id: string, claimId: string) => ({ id, claimId, serviceId: 'svc', requestDigest: `digest-${id}`, createdAt: NOW });
+const lookup = (id: string, claimId: string) => ({
+  id,
+  claimId,
+  serviceId: 'svc',
+  requestDigest: `digest-${id}`,
+  createdAt: NOW,
+});
 
 describe('consent', () => {
   test('a lookup about a person is refused when there is no consent', () => {
@@ -24,25 +42,53 @@ describe('consent', () => {
   });
 
   test('a lookup about a person is refused when the consent does not cover that claim type', () => {
-    repo.consents.insert({ id: 'c1', caseId: 'case-1', subject: 'candidate', scope: ['EMPLOYER_EXISTED_IN_PERIOD'], textVersion: 'v1', acceptedAt: NOW });
+    repo.consents.insert({
+      id: 'c1',
+      caseId: 'case-1',
+      subject: 'candidate',
+      scope: ['EMPLOYER_EXISTED_IN_PERIOD'],
+      textVersion: 'v1',
+      acceptedAt: NOW,
+    });
     expect(() => repo.lookups.insert(lookup('l1', 'claim-repo'))).toThrow(/consent/);
   });
 
   test('a lookup about a person is accepted when a live consent covers that claim type', () => {
-    repo.consents.insert({ id: 'c1', caseId: 'case-1', subject: 'candidate', scope: ['CONTRIBUTED_TO_REPO'], textVersion: 'v1', acceptedAt: NOW });
+    repo.consents.insert({
+      id: 'c1',
+      caseId: 'case-1',
+      subject: 'candidate',
+      scope: ['CONTRIBUTED_TO_REPO'],
+      textVersion: 'v1',
+      acceptedAt: NOW,
+    });
     repo.lookups.insert(lookup('l1', 'claim-repo'));
     expect(repo.lookups.get('l1')?.state).toBe('PLANNED');
   });
 
   test('a revoked consent no longer allows a lookup', () => {
-    repo.consents.insert({ id: 'c1', caseId: 'case-1', subject: 'candidate', scope: ['CONTRIBUTED_TO_REPO'], textVersion: 'v1', acceptedAt: NOW });
+    repo.consents.insert({
+      id: 'c1',
+      caseId: 'case-1',
+      subject: 'candidate',
+      scope: ['CONTRIBUTED_TO_REPO'],
+      textVersion: 'v1',
+      acceptedAt: NOW,
+    });
     expect(repo.consents.revoke('c1', NOW)).toBe(true);
     expect(() => repo.lookups.insert(lookup('l1', 'claim-repo'))).toThrow(/consent/);
   });
 
   test('a consent given for another case does not count', () => {
     repo.cases.insert({ id: 'case-2', kind: 'CANDIDATE', ownerId: 'owner-2', capCents: 50, createdAt: NOW });
-    repo.consents.insert({ id: 'c2', caseId: 'case-2', subject: 'candidate', scope: ['CONTRIBUTED_TO_REPO'], textVersion: 'v1', acceptedAt: NOW });
+    repo.consents.insert({
+      id: 'c2',
+      caseId: 'case-2',
+      subject: 'candidate',
+      scope: ['CONTRIBUTED_TO_REPO'],
+      textVersion: 'v1',
+      acceptedAt: NOW,
+    });
     expect(() => repo.lookups.insert(lookup('l1', 'claim-repo'))).toThrow(/consent/);
   });
 
@@ -53,7 +99,14 @@ describe('consent', () => {
 
   test('a consent scope must be a list of known claim types', () => {
     expect(() =>
-      repo.consents.insert({ id: 'c3', caseId: 'case-1', subject: 'candidate', scope: ['NOT_A_TYPE' as never], textVersion: 'v1', acceptedAt: NOW }),
+      repo.consents.insert({
+        id: 'c3',
+        caseId: 'case-1',
+        subject: 'candidate',
+        scope: ['NOT_A_TYPE' as never],
+        textVersion: 'v1',
+        acceptedAt: NOW,
+      }),
     ).toThrow(/scope/);
   });
 });
@@ -76,7 +129,9 @@ describe('rows the schema refuses', () => {
   });
 
   test('a claim for a case that does not exist', () => {
-    expect(() => repo.claims.insert({ id: 'y', caseId: 'nope', type: 'COMPANY_EXISTS', subject: {}, textSpan: 'abc' })).toThrow();
+    expect(() =>
+      repo.claims.insert({ id: 'y', caseId: 'nope', type: 'COMPANY_EXISTS', subject: {}, textSpan: 'abc' }),
+    ).toThrow();
   });
 
   test('a second reserve for the same lookup, or the same idempotency key twice', () => {
@@ -88,12 +143,16 @@ describe('rows the schema refuses', () => {
     expect(() => reserve.run('e2', 'case-1:l2:again', NOW)).toThrow();
     expect(() =>
       db
-        .prepare("INSERT INTO ledger (id, case_id, lookup_id, kind, cents, idempotency_key, at) VALUES ('e3', 'case-1', 'l2', 'CAPTURE', 5, 'case-1:l2', ?)")
+        .prepare(
+          "INSERT INTO ledger (id, case_id, lookup_id, kind, cents, idempotency_key, at) VALUES ('e3', 'case-1', 'l2', 'CAPTURE', 5, 'case-1:l2', ?)",
+        )
         .run(NOW),
     ).not.toThrow();
     expect(() =>
       db
-        .prepare("INSERT INTO ledger (id, case_id, lookup_id, kind, cents, idempotency_key, at) VALUES ('e4', 'case-1', 'l2', 'CAPTURE', 5, 'case-1:l2', ?)")
+        .prepare(
+          "INSERT INTO ledger (id, case_id, lookup_id, kind, cents, idempotency_key, at) VALUES ('e4', 'case-1', 'l2', 'CAPTURE', 5, 'case-1:l2', ?)",
+        )
         .run(NOW),
     ).toThrow();
   });
@@ -102,7 +161,9 @@ describe('rows the schema refuses', () => {
     repo.lookups.insert(lookup('l2', 'claim-co'));
     expect(() =>
       db
-        .prepare("INSERT INTO ledger (id, case_id, lookup_id, kind, cents, idempotency_key, at) VALUES ('e1', 'case-1', 'l2', 'RESERVE', 0, 'k', ?)")
+        .prepare(
+          "INSERT INTO ledger (id, case_id, lookup_id, kind, cents, idempotency_key, at) VALUES ('e1', 'case-1', 'l2', 'RESERVE', 0, 'k', ?)",
+        )
         .run(NOW),
     ).toThrow();
   });
@@ -130,5 +191,60 @@ describe('state changes are compare-and-set', () => {
       ['claim-co', 'CHECKING'],
       ['claim-repo', 'EXTRACTED'],
     ]);
+  });
+});
+
+describe('records that must not be rewritten', () => {
+  test('a consent cannot have its scope widened after it was given', () => {
+    repo.consents.insert({
+      id: 'c1',
+      caseId: 'case-1',
+      subject: 'candidate',
+      scope: ['EMPLOYER_EXISTED_IN_PERIOD'],
+      textVersion: 'v1',
+      acceptedAt: NOW,
+    });
+    expect(() =>
+      db.prepare(`UPDATE consents SET scope_json = '["CONTRIBUTED_TO_REPO"]' WHERE id = 'c1'`).run(),
+    ).toThrow(/only be revoked/);
+    expect(() => repo.lookups.insert(lookup('l1', 'claim-repo'))).toThrow(/consent/);
+  });
+
+  test('a revoked consent cannot be brought back, and revoking twice changes nothing', () => {
+    repo.consents.insert({
+      id: 'c1',
+      caseId: 'case-1',
+      subject: 'candidate',
+      scope: ['CONTRIBUTED_TO_REPO'],
+      textVersion: 'v1',
+      acceptedAt: NOW,
+    });
+    expect(repo.consents.revoke('c1', NOW)).toBe(true);
+    expect(repo.consents.revoke('c1', '2027-01-01T00:00:00.000Z')).toBe(false);
+    expect(repo.consents.get('c1')?.revokedAt).toBe(NOW);
+    expect(() => db.prepare("UPDATE consents SET revoked_at = NULL WHERE id = 'c1'").run()).toThrow(/only be revoked/);
+  });
+
+  test('a company claim cannot be turned into a person claim after a lookup was planned for it', () => {
+    repo.lookups.insert(lookup('l2', 'claim-co'));
+    expect(() => db.prepare("UPDATE claims SET type = 'CONTRIBUTED_TO_REPO' WHERE id = 'claim-co'").run()).toThrow(
+      /cannot change its type/,
+    );
+  });
+
+  test('a lookup cannot be moved onto a person claim', () => {
+    repo.lookups.insert(lookup('l2', 'claim-co'));
+    expect(() => db.prepare("UPDATE lookups SET claim_id = 'claim-repo' WHERE id = 'l2'").run()).toThrow(
+      /cannot move to another claim/,
+    );
+  });
+
+  test('ledger entries cannot be changed or deleted', () => {
+    repo.lookups.insert(lookup('l2', 'claim-co'));
+    db.prepare(
+      "INSERT INTO ledger (id, case_id, lookup_id, kind, cents, idempotency_key, at) VALUES ('e1', 'case-1', 'l2', 'RESERVE', 5, 'case-1:l2', ?)",
+    ).run(NOW);
+    expect(() => db.prepare("UPDATE ledger SET cents = 1 WHERE id = 'e1'").run()).toThrow(/never changed/);
+    expect(() => db.prepare("DELETE FROM ledger WHERE id = 'e1'").run()).toThrow(/never deleted/);
   });
 });
