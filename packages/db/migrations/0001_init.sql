@@ -128,6 +128,26 @@ BEGIN
   SELECT RAISE(ABORT, 'no live consent covers this lookup');
 END;
 
+-- The same rule again at the two steps that lead to payment: a consent revoked after planning stops the lookup.
+CREATE TRIGGER lookups_require_consent_to_pay
+BEFORE UPDATE OF state ON lookups
+WHEN NEW.state IN ('RESERVED', 'SENT')
+  AND NEW.state IS NOT OLD.state
+  AND EXISTS (
+    SELECT 1 FROM claims c JOIN claim_types t ON t.type = c.type
+    WHERE c.id = NEW.claim_id AND t.person_related = 1
+  )
+  AND NOT EXISTS (
+    SELECT 1
+    FROM claims c
+    JOIN consents s ON s.case_id = c.case_id AND s.revoked_at IS NULL
+    JOIN json_each(s.scope_json) j ON j.value = c.type
+    WHERE c.id = NEW.claim_id
+  )
+BEGIN
+  SELECT RAISE(ABORT, 'no live consent covers this lookup');
+END;
+
 CREATE TRIGGER lookups_keep_claim
 BEFORE UPDATE OF claim_id ON lookups
 WHEN NEW.claim_id IS NOT OLD.claim_id

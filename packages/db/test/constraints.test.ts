@@ -92,6 +92,28 @@ describe('consent', () => {
     expect(() => repo.lookups.insert(lookup('l1', 'claim-repo'))).toThrow(/consent/);
   });
 
+  test('a consent revoked after planning stops the lookup before it is reserved or sent', () => {
+    repo.consents.insert({
+      id: 'c1',
+      caseId: 'case-1',
+      subject: 'candidate',
+      scope: ['CONTRIBUTED_TO_REPO'],
+      textVersion: 'v1',
+      acceptedAt: NOW,
+    });
+    repo.lookups.insert(lookup('l1', 'claim-repo'));
+    repo.lookups.insert(lookup('l3', 'claim-repo'));
+    expect(repo.lookups.setState('l3', 'PLANNED', 'RESERVED')).toBe(true);
+    repo.consents.revoke('c1', NOW);
+    expect(() => repo.lookups.setState('l1', 'PLANNED', 'RESERVED')).toThrow(/consent/);
+    expect(() => repo.lookups.setState('l3', 'RESERVED', 'SENT')).toThrow(/consent/);
+    expect(repo.lookups.get('l1')?.state).toBe('PLANNED');
+    expect(repo.lookups.get('l3')?.state).toBe('RESERVED');
+    // Stopping is still allowed without consent.
+    expect(repo.lookups.setState('l1', 'PLANNED', 'SKIPPED')).toBe(true);
+    expect(repo.lookups.setState('l3', 'RESERVED', 'SKIPPED')).toBe(true);
+  });
+
   test('a lookup about a company needs no consent', () => {
     repo.lookups.insert(lookup('l2', 'claim-co'));
     expect(repo.lookups.get('l2')?.claimId).toBe('claim-co');

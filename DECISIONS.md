@@ -16,4 +16,4 @@
 ## Open points for the owner
 
 - `RECRUITER_ACCOUNT_EXISTS` is not treated as a person claim, so it needs no consent: it only checks that a public account with that handle exists, for a recruiter acting for a company. If that is too loose, move it to the person list in `packages/core/src/claim-types.ts` and in a new migration; offer checks would then skip it.
-- The consent trigger guards the moment a lookup is planned. Revoking consent after that does not stop a lookup already planned; the send step (M06) must check consent again before paying.
+- Consent is checked by the database when a lookup is planned and again when it moves to RESERVED or SENT, so a revoked consent stops a planned lookup. A lookup already SENT cannot be recalled; M06 should still re-check consent immediately before the paid call.
