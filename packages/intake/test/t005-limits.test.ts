@@ -89,3 +89,10 @@ test('a tab-stop setting in a DOCX is not text', async () => {
   const parsed = await parseDocument({ filename: 'a.docx', bytes: zipSync({ 'word/document.xml': strToU8(body) }) });
   expect(parsed.text).toBe('a b\nc');
 });
+
+test('a text file of characters that expand when normalized is refused quickly', async () => {
+  const bytes = new TextEncoder().encode('ﷺ'.repeat(3_300_000));
+  const started = performance.now();
+  expect((await refusal({ filename: 'a.txt', bytes })).code).toBe('TEXT_TOO_LONG');
+  expect(performance.now() - started).toBeLessThan(2000);
+});

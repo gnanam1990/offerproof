@@ -72,19 +72,34 @@ export function verhoeff(digits: string): boolean {
   return check === 0;
 }
 
-// What may stand between a label ("account", "sort code") and its value:
-// an optional short bracket, an optional "number"/"no."/"#", another bracket, an optional "is" / ":" / "=" / "-".
-const TAIL = String.raw`(?:[ ]?\([^)\n]{0,12}\))?(?:[ ]{0,2}(?:number|num\.?|no\.?|nr\.?|#))?(?:[ ]?\([^)\n]{0,12}\))?(?:[ ]{0,2}(?:is|=|:|-|\|))?`;
-// Then up to two spaces. A line break is allowed only after a colon or a "number" word: a PDF may wrap there, but
-// "our key account" followed by a line of dates is not an account number.
-const GAP = String.raw`(?:(?<=:|number|no\.?|#)[ ]?\n|[ ]{0,2})`;
-const labelled = (label: string, value: string): RegExp =>
-  new RegExp(String.raw`(\b(?:${label})(?![a-z])${TAIL}${GAP})(${value})`, 'gi');
+// What may stand between a label ("account", "sort code") and its value: an optional short bracket, an optional
+// "number"/"no."/"#", another bracket, an optional "is", and one or two of ":", "=", "-", "|" (":-" is common in India).
+const NUMBER_WORD = String.raw`(?:number|num\.?|no\.?|nr\.?|#)`;
+const BRACKET = String.raw`(?:[ ]?\([^)\n]{0,12}\))?`;
+const SEPARATOR = String.raw`(?:[ ]{0,2}is)?(?:[ ]{0,2}[:=|-]{1,2})?`;
+const TAIL = String.raw`${BRACKET}(?:[ ]{0,2}${NUMBER_WORD})?${BRACKET}${SEPARATOR}`;
+/** For a label too short to trust alone ("ac", "acc"): a number word or a colon must follow it. */
+const TAIL_REQUIRED = String.raw`${BRACKET}(?:[ ]{0,2}${NUMBER_WORD}${BRACKET}${SEPARATOR}|[ ]{0,2}[:=]-?)`;
+// Then up to two spaces or one line break: a table cell is its own line, and a PDF may wrap after the label.
+const GAP = String.raw`(?:[ ]{0,2}|[ ]?\n)`;
+const labelled = (label: string, value: string, tail = TAIL): RegExp =>
+  new RegExp(String.raw`(\b(?:${label})(?![a-z])${tail}${GAP})(${value})`, 'gi');
+/** The label ended in a number word or a separator: what follows is certainly meant as its value. */
+const STRONG_LABEL = /(?:number|num\.?|no\.?|nr\.?|#|is|[:=|-])[ ]?\n?[ ]{0,2}$/i;
+
+// Card numbers start with one of a few prefixes. A row of years (19xx, 20xx) or round amounts does not.
+const CARD_PREFIX = /^(?:4|5[0-8]|2(?:2[2-9]|[3-6]|7[0-2])|3[04-8]|6|8[12])/;
 
 /** How many groups starting at `at` form a card number: one run of 13-19 digits, 4-4-4-(1..7)[-3], or 4-6-(4|5). */
 function cardGroupsAt(groups: string[], at: number): number {
   const length = (offset: number): number => groups[at + offset]?.length ?? 0;
-  const valid = (count: number): boolean => luhn(groups.slice(at, at + count).join(''));
+  const valid = (count: number): boolean => {
+    const taken = groups.slice(at, at + count);
+    // Round amounts in a row ("2500 2500 3000 3000") can pass the check by chance; no real card looks like that.
+    if (count > 1 && taken.every((group) => group.endsWith('00'))) return false;
+    const digits = taken.join('');
+    return CARD_PREFIX.test(digits) && luhn(digits);
+  };
   if (length(0) >= 13 && length(0) <= 19) return valid(1) ? 1 : 0;
   if (length(0) !== 4) return 0;
   if (length(1) === 4 && length(2) === 4) {
@@ -95,8 +110,11 @@ function cardGroupsAt(groups: string[], at: number): number {
   return 0;
 }
 
-const YEARS_OR_DATE =
-  /^(?:(?:19|20)\d{2}-(?:19|20)\d{2}|\d{1,2}[./-]\d{1,2}[./-]\d{2,4}|(?:19|20)\d{2}[./-]\d{1,2}[./-]\d{1,2})$/;
+const YEAR = String.raw`(?:19|20)\d{2}`;
+/** A year, a range of years, a month and year, or a date: what often follows the word "account" in a resume. */
+const YEARS_OR_DATE = new RegExp(
+  String.raw`^(?:${YEAR}|${YEAR}-(?:${YEAR}|\d{2})|\d{1,2}[./-]${YEAR}|\d{1,2}[./-]\d{1,2}[./-]\d{2,4}|${YEAR}[./-]\d{1,2}[./-]\d{1,2})$`,
+);
 
 /**
  * Works on normalized text and normalizes its input first, so it gives the same answer whoever calls it.
@@ -132,25 +150,34 @@ export function redact(input: string): RedactionResult {
   });
 
   // Numbers introduced by what they are. These run before the card rule: a long account number can pass a card check.
-  // The value is the first run of digits (dots, slashes and dashes inside it included), however long. Further
-  // space-separated groups belong to it only when the first group is short, as in "1234 5678 9012": a phone number
-  // or a date after a full account number is left alone.
-  text = text.replace(
-    labelled(
-      String.raw`bank account|account|acct\.?|acc\.?|a\/c\.?|ac\.?`,
-      String.raw`\d(?:[./-]?\d)*(?:[ ]\d(?:[./-]?\d)*)*`,
-    ),
-    (whole: string, label: string, run: string) => {
-      const groups = run.split(' ');
-      const first = groups[0] as string;
-      if (YEARS_OR_DATE.test(first)) return whole;
-      let taken = 1;
-      if (digitsOf(first).length < 6)
-        while (taken < groups.length && digitsOf(groups[taken] as string).length <= digitsOf(first).length) taken += 1;
-      if (digitsOf(groups.slice(0, taken).join('')).length < 6) return whole;
-      return [label + mark('BANK_ACCOUNT'), ...groups.slice(taken)].join(' ');
-    },
-  );
+  // The value is the first run of digits (dots, slashes and dashes inside it included), however long. When that
+  // run is short, the groups after it belong to the number too, as in "1234 5678 9012" or "12 345678 90". A date
+  // or a phone number after a full account number is left alone, and so is a year or a date right after the label.
+  const account = (whole: string, label: string, run: string): string => {
+    const groups = run.split(' ');
+    const size = (group: string | undefined): number => digitsOf(group ?? '').length;
+    if (groups.every((group) => YEARS_OR_DATE.test(group))) return whole;
+    if (YEARS_OR_DATE.test(groups[0] as string) && size(groups[0]) !== 4) return whole;
+    const strong = STRONG_LABEL.test(label);
+    let taken = 1;
+    let total = size(groups[0]);
+    let widest = total;
+    if (total < 6) {
+      while (taken < groups.length) {
+        const next = groups[taken] as string;
+        const fits = size(next) <= widest || (strong && total < 6);
+        if (!fits || (size(next) > 4 && YEARS_OR_DATE.test(next))) break;
+        total += size(next);
+        widest = Math.max(widest, size(next));
+        taken += 1;
+      }
+    }
+    if (total < 6) return whole;
+    return [label + mark('BANK_ACCOUNT'), ...groups.slice(taken)].join(' ');
+  };
+  const accountValue = String.raw`\d(?:[./-]?\d)*(?:[ ]\d(?:[./-]?\d)*)*`;
+  text = text.replace(labelled(String.raw`bank account|account|acct\.?|a\/c\.?`, accountValue), account);
+  text = text.replace(labelled(String.raw`acc\.?|ac\.?`, accountValue, TAIL_REQUIRED), account);
   text = text.replace(
     labelled(String.raw`sort[ -]?code`, String.raw`\d{2}[ .-]?\d{2}[ .-]?\d{2}(?!\d)`),
     afterLabel('SORT_CODE'),
@@ -164,10 +191,22 @@ export function redact(input: string): RedactionResult {
     afterLabel('NATIONAL_ID'),
   );
   text = text.replace(labelled('passport', String.raw`(?=[a-z0-9]*\d)[a-z0-9]{6,9}\b`), afterLabel('NATIONAL_ID'));
+  // After their label these are taken in any letter case. Without a label only the upper-case shapes below count.
+  text = text.replace(
+    labelled(String.raw`ni|nino|national insurance`, String.raw`[a-z]{2}[ ]?(?:\d[ ]?){6}[a-d]\b`),
+    afterLabel('NATIONAL_ID'),
+  );
+  text = text.replace(labelled(String.raw`pan(?: card)?`, String.raw`[a-z]{5}\d{4}[a-z]\b`), afterLabel('NATIONAL_ID'));
+  text = text.replace(labelled(String.raw`ifsc(?: code)?`, String.raw`[a-z]{4}0[a-z0-9]{6}\b`), afterLabel('IFSC'));
+  text = text.replace(
+    labelled(String.raw`aadhaar|aadhar|uid`, String.raw`\d{4}[ -]?\d{4}[ -]?\d{4}(?!\d)`),
+    afterLabel('NATIONAL_ID'),
+  );
 
-  // Card: inside any run of digit groups, every stretch that is grouped like a card and passes the Luhn check.
-  // Looking inside the run (not at the whole run) is what catches a card followed by its expiry, or two cards.
-  text = text.replace(/\d(?:[ .\n-]?\d){12,}/g, (run) => {
+  // Card: inside any run of digit groups, every stretch that is grouped like a card, starts like one and passes
+  // the Luhn check. Looking inside the run (not at the whole run) catches a card followed by its expiry, or two
+  // cards. Not after a "+": that is a phone number with a country code.
+  text = text.replace(/(?<![+\d])\d(?:[ .\n-]?\d){12,}/g, (run) => {
     const groups = run.split(/[ .\n-]/);
     const separators = run.match(/[ .\n-]/g) ?? [];
     let out = '';
@@ -182,16 +221,24 @@ export function redact(input: string): RedactionResult {
   });
 
   // Indian bank branch code.
-  text = text.replace(/\b[a-z]{4}0[a-z0-9]{6}\b/gi, () => mark('IFSC'));
+  text = text.replace(/\b[A-Z]{4}0[A-Z0-9]{6}\b/g, () => mark('IFSC'));
 
   // National identity numbers recognisable by shape alone.
   text = text.replace(/(?<![\d-])\d{3}-\d{2}-\d{4}(?![\d-])/g, () => mark('NATIONAL_ID'));
-  text = text.replace(/\b[a-z]{2}[ \n]?\d{2}[ \n]?\d{2}[ \n]?\d{2}[ \n]?[a-d]\b/gi, () => mark('NATIONAL_ID'));
-  text = text.replace(/\b[a-z]{3}[abcfghjlpt][a-z]\d{4}[a-z]\b/gi, () => mark('NATIONAL_ID'));
-  // Aadhaar: twelve digits, check digit by Verhoeff. Not after a "+": that is a phone number with a country code.
-  text = text.replace(/(?<![+\d]|\d[ -])[2-9]\d{3}[ \n-]?\d{4}[ \n-]?\d{4}(?![ -]?\d)/g, (candidate) =>
-    verhoeff(digitsOf(candidate)) ? mark('NATIONAL_ID') : candidate,
+  // UK National Insurance number: the prefixes HMRC issues (which rules out "TO", "OF", "ID" and the like), and
+  // "QQ", the prefix HMRC uses in its own examples.
+  text = text.replace(
+    /\b(?:QQ|[A-CEGHJ-PR-TW-Z][A-CEGHJ-NPR-TW-Z])[ \n]?(?:\d{2}[ \n]?\d{2}[ \n]?\d{2}|\d{3}[ \n]?\d{3})[ \n]?[A-D]\b/g,
+    () => mark('NATIONAL_ID'),
   );
+  text = text.replace(/\b[A-Z]{3}[ABCFGHJLPT][A-Z]\d{4}[A-Z]\b/g, () => mark('NATIONAL_ID'));
+  // Aadhaar: twelve digits, check digit by Verhoeff. Not after a "+" (a phone number with a country code), and
+  // not three years in a row.
+  text = text.replace(/(?<![+\d]|\+\d{1,3}[ -])[2-9]\d{3}([ \n-]?)\d{4}\1\d{4}(?!\d)/g, (candidate) => {
+    const groups = candidate.split(/[ \n-]/);
+    if (groups.length === 3 && groups.every((group) => /^(?:19|20)\d{2}$/.test(group))) return candidate;
+    return verhoeff(digitsOf(candidate)) ? mark('NATIONAL_ID') : candidate;
+  });
 
   const redactions = [...counts.entries()]
     .map(([kind, count]) => ({ kind, count }))

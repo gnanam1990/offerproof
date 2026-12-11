@@ -23,6 +23,8 @@ const looksLikePdf = (bytes: Uint8Array): boolean => startsWith(bytes, '%PDF-');
 const looksLikeZip = (bytes: Uint8Array): boolean => startsWith(bytes, 'PK\u0003\u0004');
 
 function finish(format: DocumentFormat, raw: string): ParsedDocument {
+  // Before any work on the text: normalization can expand a character many times over.
+  guardLength(raw);
   const text = normalizeText(raw);
   if (text.length === 0)
     throw new IntakeError(
@@ -122,14 +124,20 @@ function docxText(xml: string): string {
     if (close === -1) break;
     const tag = xml.slice(open + 1, close);
     at = close + 1;
-    if (tag === 'mc:Fallback') {
+    if (tag === '/w:tc') {
+      // The cells of a table row are one line, so "Sort code | 20-32-06" reads as it does in a PDF.
+      let end = text.length;
+      while (end > 0 && text[end - 1] === '\n') end -= 1;
+      text = text.slice(0, end) + '\t';
+    } else if (tag === '/w:tr') {
+      text += '\n';
+    } else if (tag === 'mc:Fallback') {
       // The same content again, drawn the old way for older readers: skip it so it is not read twice.
       const end = xml.indexOf('</mc:Fallback>', at);
-      if (end === -1) break;
-      at = end + '</mc:Fallback>'.length;
-    } else if (tag === 'w:noBreakHyphen/') {
+      if (end !== -1) at = end + '</mc:Fallback>'.length;
+    } else if (/^w:noBreakHyphen\s*\/$/.test(tag)) {
       text += '-';
-    } else if ((tag === 'w:t' || tag.startsWith('w:t ')) && !tag.endsWith('/')) {
+    } else if (/^w:t(?:\s|$)/.test(tag) && !tag.endsWith('/')) {
       const end = xml.indexOf('</w:t>', at);
       if (end === -1) break;
       text += decodeXml(xml.slice(at, end));

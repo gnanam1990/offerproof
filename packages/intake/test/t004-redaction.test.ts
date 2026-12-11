@@ -180,3 +180,65 @@ describe('cases found by review on real files', () => {
     expect(redact('card  4111\u00a01111\u200b 1111 1111').text).toBe('card [REDACTED:CARD]');
   });
 });
+
+// Second review round: a label and its value on two lines (a table cell, a PDF wrap), ":-", and what the
+// card, account and identity rules wrongly took.
+const ROUND_TWO_REMOVED: [string, string[]][] = [
+  ['Sort code\n60-16-13', ['60-16-13']],
+  ['Account\n13579246', ['13579246']],
+  ['Bank account\n13579246', ['13579246']],
+  ['Routing\n021000021', ['021000021']],
+  ['SSN\n078051120', ['078051120']],
+  ['Social Security\n078 05 1120', ['078 05 1120']],
+  ['Passport\n533380006', ['533380006']],
+  ['to sort code 20-32-06 and account\n13579246 at Barclays', ['20-32-06', '13579246']],
+  ['Account Number:- 31926819', ['31926819']],
+  ['Sort Code:- 60-16-13', ['60-16-13']],
+  ['Passport No:- K1234567', ['K1234567']],
+  ['Account no: 12 345678 90', ['345678', '12 3']],
+  ['Aadhaar: 2341 2341 2346 9876543210', ['2341 2341 2346']],
+  ['Aadhaar 2341 2341 2346 12/05/1990', ['2341 2341 2346']],
+  ['NI number AB 123 456 C', ['AB 123 456 C']],
+  ['2341 2341 2346 2341 2341 2346', ['2341']],
+  ['ac no. 1234567', ['1234567']],
+];
+
+const ROUND_TWO_KEPT = [
+  'Experience 2016 2017 2018 2019 2020 2021 2022 2023',
+  '2015 2016 2017 2018',
+  '2010\n2011\n2012\n2013',
+  '1000 2000 3000 4000 5000',
+  '2500 2500 3000 3000',
+  'Tel: +44 2079 4609 5812',
+  '2023 2024 2025',
+  'Tel: +8613812345678',
+  'Account 12/2019 - 05/2023',
+  'A/C 2019-20',
+  'Account 2019 2020',
+  'AC 220-240 V',
+  'ac 1234567',
+  'to 12 34 56 a',
+  'of 12 34 56 c',
+  'ID 123456 A',
+  'item0abc123',
+  'batch xyzpt2024a',
+  'passport by 2026',
+  'CIN U72200KA2019PTC123456',
+];
+
+describe('cases found by the second review round', () => {
+  for (const [input, secrets] of ROUND_TWO_REMOVED)
+    test(`removed: ${JSON.stringify(input)}`, () => {
+      const result = redact(input);
+      for (const secret of secrets) expect(result.text).not.toContain(secret);
+    });
+  for (const input of ROUND_TWO_KEPT)
+    test(`kept: ${JSON.stringify(input)}`, () => {
+      expect(redact(input)).toEqual({ text: input, redactions: [] });
+    });
+
+  test('the phone number or date after the number is kept', () => {
+    expect(redact('Account no: 1234 5678 9012 01/02/2026').text).toBe('Account no: [REDACTED:BANK_ACCOUNT] 01/02/2026');
+    expect(redact('For questions about your account\n020 7946 0958').redactions).toEqual([]);
+  });
+});

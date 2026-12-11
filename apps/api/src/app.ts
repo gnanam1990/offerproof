@@ -96,8 +96,7 @@ async function readUpload(request: FastifyRequest): Promise<Upload> {
           // Some clients send a file part without a name; it is then refused as an unsupported type.
           file = { filename: part.filename ?? '', bytes: new Uint8Array(await part.toBuffer()) };
         } else if (typeof part.value === 'string') {
-          if (Object.hasOwn(values, part.fieldname))
-            throw new ApiError(400, 'BAD_REQUEST', `The field "${part.fieldname}" was sent twice.`);
+          if (Object.hasOwn(values, part.fieldname)) throw new ApiError(400, 'BAD_REQUEST', 'A field was sent twice.');
           values[part.fieldname] = part.value;
         }
       }
