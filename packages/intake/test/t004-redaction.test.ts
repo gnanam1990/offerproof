@@ -437,3 +437,57 @@ describe('cases found by automated review', () => {
     );
   });
 });
+
+// Follow-ups from the last two review rounds before M02 was merged.
+describe('follow-ups after the merge review', () => {
+  test('a word shaped like the start of an IBAN does not hide the IBAN after it', () => {
+    expect(redact('Joining bonus for FY26\nIBAN GB29 NWBK 6016 1331 9268 19').text).toBe(
+      'Joining bonus for FY26\nIBAN [REDACTED:IBAN]',
+    );
+    expect(redact('Grade IC04 IBAN DE89370400440532013000').text).toBe('Grade IC04 IBAN [REDACTED:IBAN]');
+    expect(redact('IBAN ES91 2100 0418 4502 0005 1332\nIBAN GB29 NWBK 6016 1331 9268 19').text).toBe(
+      'IBAN [REDACTED:IBAN]\nIBAN [REDACTED:IBAN]',
+    );
+  });
+  test('a labelled card is taken when a security code or an expiry follows it', () => {
+    expect(redact('card 4000 0000 0000 0200 123').text).not.toContain('0200');
+    expect(redact('Card number: 4000 0000 0000 0200\n12/27\n123').text).not.toContain('4000');
+  });
+  test('an amount on the line under an account number is kept', () => {
+    expect(redact('Account: 1234 5678\n125,000 per annum').text).toBe(
+      'Account: [REDACTED:BANK_ACCOUNT]\n125,000 per annum',
+    );
+  });
+  test('a number still short of six digits is taken whole even when a comma follows it', () => {
+    expect(redact('Account number: 1234\n5678,9').text).not.toContain('1234');
+    expect(redact('Account number: 12\n345678,90').text).not.toContain('345678');
+  });
+  test('a column of amounts under a grouped number loses one line at most', () => {
+    expect(redact('Account: 123 456 789\n100\n200\n300\n400\nTotal').text).toBe(
+      'Account: [REDACTED:BANK_ACCOUNT]\n200\n300\n400\nTotal',
+    );
+  });
+  test('a year row under a numbered label with the dash on the next line is treated like the same-line form', () => {
+    expect(redact('Account number :\n- 2019 2020 2021 2022').text).toBe(
+      redact('Account number : - 2019 2020 2021 2022').text.replace(' : - ', ' :\n- '),
+    );
+  });
+});
+
+describe('follow-ups from the review of the follow-ups', () => {
+  test.each([
+    'Account number: 1234 5678\n9012 3456\n7890 1234',
+    'A/C No: 5010 0123\n4567 8901\n2345',
+    'Account number\n123 456 789\n012 345 678\n901 234 567',
+  ])('a number wrapped over three full lines is taken whole: %j', (input) => {
+    expect(redact(input).text).not.toMatch(/\d{3}/);
+  });
+  test('a comma after a wrapped group keeps it only when an amount follows', () => {
+    expect(redact('Account number: 1234 5678\n9012,5').text).not.toContain('9012');
+    expect(redact('Account number: 1234 5678\n9012,12 MG Road').text).not.toContain('9012');
+    expect(redact('Account: 1234 5678\n1,25,000 per annum').text).toContain('1,25,000');
+  });
+  test('a labelled card with a year and a security code after it is taken', () => {
+    expect(redact('card 4000 0000 0000 0200 2027 123').text).not.toContain('0200');
+  });
+});

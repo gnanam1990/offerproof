@@ -176,8 +176,25 @@ test('long real text normalizes the same in pieces as it would whole', () => {
   }
 });
 
-test('the katakana sound marks count as marks, so a run of them is cut short', () => {
-  expect(normalizeText('a' + 'ཱིﾞ'.repeat(50)).length).toBeLessThan(14);
+test('the katakana sound marks are folded to their combining form', () => {
+  expect(normalizeText('a' + '\u0301\uff9e'.repeat(50))).toBe(normalizeText('a' + '\u0301\u3099'.repeat(50)));
+});
+
+test('a long run of compatibility jamo with no ASCII gives the same text as the whole-string form', () => {
+  const long = '\u314e\u314f\u3134\u3131\u3161\u3139'.repeat(400);
+  expect(normalizeText(long)).toBe(long.normalize('NFKC'));
+  expect(normalizeText(normalizeText(long))).toBe(normalizeText(long));
+});
+
+test('final-only compatibility consonants and Kirat Rai vowel signs stay with the letter before them', () => {
+  for (const long of [
+    '네ㄳㅋ'.repeat(400),
+    '\u{16d43}\u{16d67}\u{16d67}'.repeat(700),
+    '中'.repeat(1023) + '가ㄳ' + '中'.repeat(1100),
+  ]) {
+    expect(normalizeText(long)).toBe(long.normalize('NFKC'));
+    expect(normalizeText(normalizeText(long))).toBe(normalizeText(long));
+  }
 });
 
 test('a cut never falls before a character that attaches, whatever its form', () => {

@@ -89,7 +89,7 @@ const labelled = (label: string, value: string, tail = TAIL): RegExp =>
   new RegExp(String.raw`(\b(?:${label})(?![a-z])${tail}${GAP})(${value})`, 'gi');
 /** The label carries a number word: what follows is a number even if it looks like a year or a date. */
 const NUMBER_LABEL =
-  /(?:number|num\.?|no\.?|nr\.?|#)[ \n]{0,2}(?:\([^)\n]{0,12}\))?[ \n]{0,2}(?:is)?[ \n]{0,2}(?:\.{2,}|[:=|-]{1,2}(?:[ ]-)?)?[ \n]{0,2}$/i;
+  /(?:number|num\.?|no\.?|nr\.?|#)[ \n]{0,2}(?:\([^)\n]{0,12}\))?[ \n]{0,2}(?:is)?[ \n]{0,2}(?:\.{2,}|[:=|-]{1,2}(?:[ \n]-)?)?[ \n]{0,2}$/i;
 /** The label ended in a number word or a separator: what follows is certainly meant as its value. */
 const STRONG_LABEL = /(?:number|num\.?|no\.?|nr\.?|#|is|[:=|-]|\.\.)[ \n]{0,2}$/i;
 
@@ -195,12 +195,20 @@ export function redact(input: string): RedactionResult {
   let text = normalizeText(input);
 
   // IBAN: two letters, two check digits, then groups. The longest prefix that passes the mod-97 check is taken,
-  // so a following word is not swallowed.
-  text = text.replace(
-    /\b[a-z]{2}\d{2}(?:(?:-\n|[ \n-])?[a-z0-9]{4}){2,7}(?:(?:-\n|[ \n-])?[a-z0-9]{1,3})?\b/gi,
-    (candidate) => {
-      const parts = candidate.split(/(-\n|[ \n-])/); // groups at even positions, separators at odd ones
-      for (let keep = parts.length; keep > 0; keep -= 2) {
+  // so a following word is not swallowed. When nothing passes, only the first group is stepped over, so a word
+  // like "FY26" before a real IBAN does not hide it; what follows a hit is scanned again too.
+  {
+    const run = /\b[a-z]{2}\d{2}(?:(?:-\n|[ \n-])?[a-z0-9]{4}){2,7}(?:(?:-\n|[ \n-])?[a-z0-9]{1,3})?\b/gi;
+    let out = '';
+    let at = 0;
+    for (;;) {
+      run.lastIndex = at;
+      const found = run.exec(text);
+      if (!found) break;
+      const parts = found[0].split(/(-\n|[ \n-])/); // groups at even positions, separators at odd ones
+      let end = found.index + (parts[0] as string).length;
+      let hit = false;
+      for (let keep = parts.length; keep > 0 && !hit; keep -= 2) {
         const compact = parts
           .slice(0, keep)
           .filter((_part, index) => index % 2 === 0)
@@ -208,11 +216,15 @@ export function redact(input: string): RedactionResult {
           .toUpperCase();
         const length = IBAN_LENGTH[compact.slice(0, 2)];
         if (length !== undefined && compact.length !== length) continue;
-        if (ibanValid(compact)) return mark('IBAN') + parts.slice(keep).join('');
+        if (!ibanValid(compact)) continue;
+        hit = true;
+        end = found.index + parts.slice(0, keep).join('').length;
       }
-      return candidate;
-    },
-  );
+      out += text.slice(at, hit ? found.index : end) + (hit ? mark('IBAN') : '');
+      at = end;
+    }
+    text = out + text.slice(at);
+  }
 
   // Numbers introduced by what they are. These run before the card rule: a long account number can pass a card check.
   // The value is the first run of digits (dots, slashes and dashes inside it included), however long, and the
@@ -248,7 +260,18 @@ export function redact(input: string): RedactionResult {
         // A number may wrap onto the next line. Before it is complete that is always allowed. After that the
         // rest must be all there is on that line, or the number must already be in groups (and the label say
         // "number" or the groups be short) with three or more digits coming: "4 January" is not part of it.
-        const more = total < 6 || (startedShort && digitsOnlyLine(taken) && size(next) <= widest);
+        // An amount on the next line ("125,000 per annum") is not the rest of the number.
+        // Only once the number is complete, and only when what follows reads as an amount: "125,000".
+        const rest = all.slice(offset + whole.length, offset + whole.length + 5);
+        if (total >= 6 && taken === groups.length - 1 && size(next) <= 3 && /^,\d{2,3}(?!\d)/.test(rest)) break;
+        // A further wrap in a column: one group per line, or lines as full as the first one.
+        let lineStart = taken - 1;
+        while (lineStart > 0 && parts[lineStart * 2 - 1] !== '\n') lineStart -= 1;
+        let firstLine = 1;
+        while (firstLine < groups.length && parts[firstLine * 2 - 1] !== '\n') firstLine += 1;
+        const fullLines = lineStart > 0 && firstLine >= 2 && taken - lineStart >= firstLine;
+        const column = (parts[1] === '\n' || fullLines) && digitsOnlyLine(taken) && size(next) <= widest;
+        const more = total < 6 || (startedShort && column);
         const wraps = more || digitsOnlyLine(taken) || ((numbered || startedShort) && taken >= 2 && size(next) >= 3);
         // A second wrap only while the number is still incomplete, or in a column one group wide.
         if (!wraps || (crossed && !more)) break;
@@ -364,8 +387,20 @@ export function redact(input: string): RedactionResult {
   // After the word "card" any 13 to 19 digits that pass the check are a card, however grouped and however round.
   // This runs last, on what the other rules left, so that a second pass finds nothing new.
   text = text.replace(
-    labelled(String.raw`(?:credit|debit)?[ \n]?card`, String.raw`\d(?:(?:-\n|[ .\n-])?\d){12,18}(?!\d)`),
-    (whole: string, label: string, value: string) => (luhn(digitsOf(value)) ? label + mark('CARD') : whole),
+    labelled(String.raw`(?:credit|debit)?[ \n]?card`, String.raw`\d(?:(?:-\n|[ .\n-])?\d){12,40}(?!\d)`),
+    (whole: string, label: string, value: string) => {
+      // An expiry or a security code may follow the number: every stretch that ends where a group ends is tried.
+      const parts = value.split(/(-\n|[ .\n-])/);
+      for (let keep = parts.length; keep > 0; keep -= 2) {
+        const digits = parts
+          .slice(0, keep)
+          .filter((_part, index) => index % 2 === 0)
+          .join('');
+        if (digits.length >= 13 && digits.length <= 19 && luhn(digits))
+          return label + mark('CARD') + parts.slice(keep).join('');
+      }
+      return whole;
+    },
   );
 
   const redactions = [...counts.entries()]
