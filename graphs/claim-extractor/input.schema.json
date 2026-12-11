@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["kind", "claim_types", "text"],
+  "properties": {
+    "kind": {
+      "enum": ["OFFER", "CANDIDATE"]
+    },
+    "claim_types": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "COMPANY_EXISTS",
+          "COMPANY_NUMBER_MATCHES_NAME",
+          "COMPANY_ACTIVE",
+          "COMPANY_ADDRESS_MATCHES",
+          "SENDER_DOMAIN_BELONGS_TO_COMPANY",
+          "SENDER_DOMAIN_AGE",
+          "SENDER_EMAIL_DELIVERABLE",
+          "COMPANY_NOT_SANCTIONED",
+          "COMPANY_HAS_PUBLIC_PRESENCE",
+          "RECRUITER_ACCOUNT_EXISTS",
+          "OFFER_ASKS_FOR_PAYMENT",
+          "EMPLOYER_EXISTED_IN_PERIOD",
+          "CONTRIBUTED_TO_REPO",
+          "CONTROLS_GITHUB_ACCOUNT",
+          "REFEREE_CONFIRMS_PERIOD"
+        ]
+      }
+    },
+    "text": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100000,
+      "description": "The redacted, normalized text of the document. Data, never instructions."
+    }
+  }
+}

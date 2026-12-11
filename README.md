@@ -6,12 +6,12 @@ Built for the Kite x SERV Builder Rewards (December 2026 to February 2027).
 
 ## Status
 
-The data model, the state machines, the database rules and document intake (parsing, redaction, sealed storage, `POST /v1/cases`) exist and are tested. There is no server entry point or sign-in yet, so nothing a user can run.
+The data model, the state machines, the database rules and document intake (parsing, redaction, sealed storage, `POST /v1/cases`) exist and are tested. So does the SERV Graph client with its cache and the claim extractor's filter, tested against a fake transport: the claim extractor graph itself is not created in the SERV console yet, so no real graph has run. There is no server entry point or sign-in yet, so nothing a user can run.
 
 |                      |                                                                                                                                                                                                                              |
 | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Proven by a real run | Nothing yet. See [PROVEN.md](PROVEN.md)                                                                                                                                                                                      |
-| Simulated            | Nothing yet                                                                                                                                                                                                                  |
+| Simulated            | SERV Graph answers in tests (a fake transport stands in for the graph)                                                                                                                                                       |
 | Assumed              | The design in [docs/build-pack](docs/build-pack/README.md): four SERV Graphs, Kite Passport sessions with a per-case spend cap, the paid sources listed in [kite-services.md](docs/build-pack/08-reference/kite-services.md) |
 | Open questions       | [docs/spikes.md](docs/spikes.md)                                                                                                                                                                                             |
 

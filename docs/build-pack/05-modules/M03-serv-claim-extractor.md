@@ -1,6 +1,6 @@
 # M03: SERV client and graph 1 (claim extractor)
 
-Status: SPECIFICATION_ONLY.
+Status: IMPLEMENTED_LOCAL_PASS (tests only, fake transport). The real graph run is not done: the graph does not exist in the SERV console yet.
 Depends on: M02.
 
 ## Goal
