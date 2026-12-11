@@ -36,7 +36,7 @@ test('a run is stored once and the second call is served from the database', asy
       now: () => AT,
     });
   expect(await run()).toMatchObject({ ok: true, cached: false, requestId: 'req-db' });
-  expect(await run()).toEqual({ ok: true, cached: true, requestId: 'req-db', output: { answer: 4 } });
+  expect(await run()).toEqual({ ok: true, cached: true, stored: true, requestId: 'req-db', output: { answer: 4 } });
   expect(t.sent).toHaveLength(1);
   expect(db.prepare('SELECT graph_id, request_id, valid, case_id FROM graph_runs').all()).toEqual([
     { graph_id: GRAPH, request_id: 'req-db', valid: 1, case_id: 'case-1' },

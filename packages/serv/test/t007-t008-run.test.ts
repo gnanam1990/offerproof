@@ -2,7 +2,7 @@
 // T-008: the same input digest makes no second network call.
 import { describe, expect, test } from 'vitest';
 import { z } from 'zod';
-import { canonicalJson, createGraphClient, inputDigest, readServKey, runGraph } from '../src/index.js';
+import { canonicalJson, createGraphClient, inputDigest, readJson, readServKey, runGraph } from '../src/index.js';
 import { AT, completed, GRAPH, ids, keyFile, memoryStore, transport } from './helpers.js';
 
 const Output = z.strictObject({ answer: z.number() });
@@ -22,7 +22,13 @@ const setup = (answers: Parameters<typeof transport>[0]) => {
 describe('T-007: schema failures', () => {
   test('a good answer after a bad one is accepted, and both runs are on record', async () => {
     const { run, sent, store } = setup([completed({ answer: 'four' }, 'req-1'), completed({ answer: 4 }, 'req-2')]);
-    expect(await run({ q: 1 })).toEqual({ ok: true, output: { answer: 4 }, requestId: 'req-2', cached: false });
+    expect(await run({ q: 1 })).toEqual({
+      ok: true,
+      output: { answer: 4 },
+      requestId: 'req-2',
+      cached: false,
+      stored: true,
+    });
     expect(sent).toHaveLength(2);
     expect(sent[1]?.body).toEqual(sent[0]?.body);
     expect(store.runs.map((r) => [r.requestId, r.valid, r.output])).toEqual([
@@ -62,8 +68,8 @@ describe('T-008: the cache', () => {
     const { run, sent, store } = setup([completed({ answer: 4 }, 'req-1')]);
     const first = await run({ a: 1, b: [1, 2] });
     const second = await run({ b: [1, 2], a: 1 });
-    expect(first).toEqual({ ok: true, output: { answer: 4 }, requestId: 'req-1', cached: false });
-    expect(second).toEqual({ ok: true, output: { answer: 4 }, requestId: 'req-1', cached: true });
+    expect(first).toEqual({ ok: true, output: { answer: 4 }, requestId: 'req-1', cached: false, stored: true });
+    expect(second).toEqual({ ok: true, output: { answer: 4 }, requestId: 'req-1', cached: true, stored: true });
     expect(sent).toHaveLength(1);
     expect(store.runs).toHaveLength(1);
   });
@@ -122,5 +128,79 @@ describe('T-008: the cache', () => {
     expect(inputDigest({ a: 1, b: 2 })).not.toBe(inputDigest({ a: 1, b: 3 }));
     expect(inputDigest({ a: [1, 2] })).not.toBe(inputDigest({ a: [2, 1] }));
     expect(inputDigest('1')).not.toBe(inputDigest(1));
+  });
+});
+
+describe('reading the answer', () => {
+  test.each([
+    ['{"answer":1}'],
+    ['```json\n{"answer":1}\n```'],
+    ['```JSON\n{"answer":1}\n```'],
+    ['```{"answer":1}```'],
+    ['Here is the result:\n```json\n{"answer":1}\n```\nLet me know if you need more.'],
+    ['\uFEFF{"answer":1}\n'],
+    ['{"answer":1}\n\nDone.'],
+  ])('%j is read as the JSON inside it', (text) => {
+    expect(readJson(text)).toEqual({ answer: 1 });
+  });
+  test('text with no JSON in it is not read', () => {
+    for (const text of ['', 'no', '```\n```', '{', '}{', '``` {"a": ```']) expect(readJson(text)).toBeUndefined();
+  });
+  test('an answer of blank lines or broken fences costs no more than its length', () => {
+    const shapes = [
+      '```\n' + '\n'.repeat(900_000),
+      '```json\n{"a":1' + '\n'.repeat(900_000),
+      '```'.repeat(300_000),
+      '{'.repeat(900_000),
+    ];
+    for (const shape of shapes) {
+      const started = performance.now();
+      readJson(shape);
+      expect(performance.now() - started).toBeLessThan(500);
+    }
+  });
+});
+
+describe('what a run costs when things go wrong around it', () => {
+  test('two callers at once for the same input make one call', async () => {
+    const { run, sent } = setup([
+      () => new Promise((resolve) => setTimeout(() => resolve(completed({ answer: 4 }, 'req-1')), 20)),
+    ]);
+    const [first, second] = await Promise.all([run({ a: 1 }), run({ a: 1 })]);
+    expect(sent).toHaveLength(1);
+    expect(first).toEqual(second);
+    expect(first).toMatchObject({ ok: true, output: { answer: 4 }, requestId: 'req-1' });
+  });
+
+  test('a paid answer is returned even when it cannot be put on record', async () => {
+    const { run, sent, store } = setup([completed({ answer: 4 }, 'req-1')]);
+    store.record = () => {
+      throw new Error('FOREIGN KEY constraint failed');
+    };
+    expect(await run({ a: 1 })).toEqual({
+      ok: true,
+      output: { answer: 4 },
+      requestId: 'req-1',
+      cached: false,
+      stored: false,
+    });
+    expect(sent).toHaveLength(1);
+  });
+
+  test('a store that cannot be read is a cache miss, not an error', async () => {
+    const { run, store } = setup([completed({ answer: 4 })]);
+    store.findValid = () => {
+      throw new Error('database is locked');
+    };
+    expect(await run({ a: 1 })).toMatchObject({ ok: true, cached: false });
+  });
+
+  test('an input that is not JSON data is refused without a call', async () => {
+    const { run, sent } = setup([]);
+    const loop: Record<string, unknown> = {};
+    loop.self = loop;
+    expect(await run({ n: 10n })).toEqual({ ok: false, code: 'BAD_REQUEST', requestId: null });
+    expect(await run(loop)).toEqual({ ok: false, code: 'BAD_REQUEST', requestId: null });
+    expect(sent).toHaveLength(0);
   });
 });
