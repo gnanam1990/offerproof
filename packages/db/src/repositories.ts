@@ -232,13 +232,20 @@ export function createRepositories(db: Database) {
       },
     },
     graphRuns: {
-      /** The newest valid run for this graph and input, or null. Its output goes when its case is deleted. */
-      findValid(graphId: string, inputDigest: string): { requestId: string | null; output: unknown } | null {
+      /**
+       * The newest valid run of this case for this graph and input, or null. A run made for another case is never
+       * returned, so one owner cannot learn that someone else sent the same document.
+       */
+      findValid(
+        graphId: string,
+        inputDigest: string,
+        caseId: string | null,
+      ): { requestId: string | null; output: unknown } | null {
         const row = db
           .prepare(
-            'SELECT request_id, output_json FROM graph_runs WHERE graph_id = ? AND input_digest = ? AND valid = 1 ORDER BY at DESC, id DESC LIMIT 1',
+            'SELECT request_id, output_json FROM graph_runs WHERE graph_id = ? AND input_digest = ? AND case_id IS ? AND valid = 1 ORDER BY at DESC, id DESC LIMIT 1',
           )
-          .get(graphId, inputDigest);
+          .get(graphId, inputDigest, caseId);
         if (!row) return null;
         return { requestId: textOrNull(row.request_id), output: JSON.parse(String(row.output_json)) as unknown };
       },

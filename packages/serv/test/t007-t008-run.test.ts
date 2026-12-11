@@ -14,8 +14,8 @@ const setup = (answers: Parameters<typeof transport>[0]) => {
   const t = transport(answers);
   const store = memoryStore();
   const client = createGraphClient({ key: readServKey(keyFile()), fetch: t.fetch });
-  const run = (input: unknown, graphId = GRAPH) =>
-    runGraph({ client, store, graphId, input, parse, caseId: 'case-1', newId: ids, now: () => AT });
+  const run = (input: unknown, graphId = GRAPH, caseId: string | null = 'case-1') =>
+    runGraph({ client, store, graphId, input, parse, caseId, newId: ids, now: () => AT });
   return { ...t, store, run };
 };
 
@@ -76,6 +76,19 @@ describe('T-008: the cache', () => {
     expect(sent).toHaveLength(3);
   });
 
+  test('another case with the same input is a new call: one owner cannot tell that a document was seen before', async () => {
+    const { run, sent } = setup([
+      completed({ answer: 1 }, 'req-1'),
+      completed({ answer: 1 }, 'req-2'),
+      completed({ answer: 1 }, 'req-3'),
+    ]);
+    await run({ a: 1 }, GRAPH, 'case-1');
+    expect(await run({ a: 1 }, GRAPH, 'case-2')).toMatchObject({ ok: true, cached: false, requestId: 'req-2' });
+    expect(await run({ a: 1 }, GRAPH, null)).toMatchObject({ ok: true, cached: false, requestId: 'req-3' });
+    expect(await run({ a: 1 }, GRAPH, 'case-2')).toMatchObject({ ok: true, cached: true, requestId: 'req-2' });
+    expect(sent).toHaveLength(3);
+  });
+
   test('a failed run is not served from the cache', async () => {
     const { run, sent } = setup([completed('bad'), completed('bad'), completed({ answer: 5 })]);
     expect((await run({ a: 1 })).ok).toBe(false);
@@ -94,7 +107,7 @@ describe('T-008: the cache', () => {
       valid: true,
       latencyMs: 1,
       at: AT,
-      caseId: null,
+      caseId: 'case-1',
     });
     expect(await run({ a: 1 })).toMatchObject({ ok: true, cached: false, output: { answer: 6 } });
     expect(sent).toHaveLength(1);

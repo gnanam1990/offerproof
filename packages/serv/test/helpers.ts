@@ -50,8 +50,10 @@ export function memoryStore(): GraphRunStore & { runs: GraphRunRecord[] } {
   const runs: GraphRunRecord[] = [];
   return {
     runs,
-    findValid: (graphId, inputDigest) => {
-      const run = runs.findLast((r) => r.graphId === graphId && r.inputDigest === inputDigest && r.valid);
+    findValid: (graphId, inputDigest, caseId) => {
+      const run = runs.findLast(
+        (r) => r.graphId === graphId && r.inputDigest === inputDigest && r.caseId === caseId && r.valid,
+      );
       return run ? { requestId: run.requestId, output: run.output } : null;
     },
     record: (run) => void runs.push(run),

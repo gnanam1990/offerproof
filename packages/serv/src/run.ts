@@ -17,8 +17,12 @@ export interface GraphRunRecord {
 
 /** Where runs are kept. The database's `graphRuns` repository is one; tests use a list in memory. */
 export interface GraphRunStore {
-  /** The newest valid run for this graph and input, or null. */
-  findValid(graphId: string, inputDigest: string): { requestId: string | null; output: unknown } | null;
+  /** The newest valid run of this case for this graph and input, or null. Runs of other cases are not looked at. */
+  findValid(
+    graphId: string,
+    inputDigest: string,
+    caseId: string | null,
+  ): { requestId: string | null; output: unknown } | null;
   record(run: GraphRunRecord): void;
 }
 
@@ -53,7 +57,7 @@ function readJson(text: string): unknown {
 }
 
 /**
- * Runs a graph once per input. A valid output on record is returned with no request. An output that does not
+ * Runs a graph once per input and case. A valid output on record for the case is returned with no request. An output that does not
  * pass `parse` is asked for once more; after the second failure the caller gets SCHEMA_INVALID and decides what
  * to do. A request that fails on the way (no credit, no network) is not repeated.
  */
@@ -71,7 +75,7 @@ export async function runGraph<T>(options: {
   const { client, store, graphId, input, parse, caseId } = options;
   const digest = inputDigest(input);
 
-  const kept = store.findValid(graphId, digest);
+  const kept = store.findValid(graphId, digest, caseId);
   if (kept) {
     const output = parse(kept.output);
     if (output !== null) return { ok: true, output, requestId: kept.requestId, cached: true };
