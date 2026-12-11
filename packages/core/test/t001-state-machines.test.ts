@@ -100,3 +100,9 @@ test('a lookup whose outcome is unknown never returns to a state that could be s
     if (result.ok) expect(['OK', 'SOURCE_ERROR']).toContain(result.state);
   }
 });
+
+test('a state or event that is not in the table is refused, never read off a prototype', () => {
+  expect(nextCaseState('DRAFT', 'toString' as never)).toEqual({ ok: false, from: 'DRAFT', event: 'toString' });
+  expect(nextCaseState('constructor' as never, 'DELETE')).toEqual({ ok: false, from: 'constructor', event: 'DELETE' });
+  expect(nextCaseState('NOPE' as never, 'DELETE')).toEqual({ ok: false, from: 'NOPE', event: 'DELETE' });
+});

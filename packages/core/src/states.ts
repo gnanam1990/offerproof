@@ -24,7 +24,10 @@ export const CASE_EVENTS = [
 ] as const;
 export type CaseEvent = (typeof CASE_EVENTS)[number];
 
-/** A running case cannot be deleted: its lookups must settle first, because money may be in flight. */
+/**
+ * A running case has no DELETE: it must end first. A case that failed while running can still hold unsettled
+ * lookups; the database refuses DELETED while any lookup is RESERVED, SENT or UNKNOWN.
+ */
 export const nextCaseState = machine<CaseState, CaseEvent>({
   DRAFT: { CLAIMS_EXTRACTED: 'EXTRACTED', FAIL: 'FAILED', DELETE: 'DELETED' },
   EXTRACTED: { PLAN_PROPOSED: 'PLANNED', NOTHING_TO_CHECK: 'DONE', FAIL: 'FAILED', DELETE: 'DELETED' },

@@ -94,6 +94,7 @@ export function createRepositories(db: Database) {
   return {
     cases: {
       insert(input: { id: string; kind: CaseKind; ownerId: string; capCents: number; createdAt: string }): void {
+        if (!Number.isSafeInteger(input.capCents)) throw new Error('A cap is a whole number of cents');
         db.prepare('INSERT INTO cases (id, kind, owner_id, cap_cents, created_at) VALUES (?, ?, ?, ?, ?)').run(
           input.id,
           input.kind,
@@ -133,6 +134,7 @@ export function createRepositories(db: Database) {
       },
       /** True when this call revoked it; false when it was already revoked or does not exist. */
       revoke(id: string, at: string): boolean {
+        if (at.length === 0) throw new Error('A revocation needs its time');
         return (
           db.prepare('UPDATE consents SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL').run(at, id).changes === 1
         );
