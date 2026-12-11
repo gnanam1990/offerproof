@@ -39,7 +39,24 @@
               "maxLength": 200
             },
             "propertyNames": {
-              "pattern": "^[a-z][a-z0-9_]{0,31}$"
+              "enum": [
+                "company",
+                "company_number",
+                "address",
+                "country",
+                "domain",
+                "email",
+                "person",
+                "handle",
+                "amount",
+                "payee",
+                "employer",
+                "role",
+                "period",
+                "repo",
+                "account",
+                "referee"
+              ]
             }
           },
           "text_span": {

@@ -33,23 +33,59 @@ export interface ExtractedClaim {
 export const claimTypesFor = (kind: CaseKind): ClaimType[] =>
   CLAIM_TYPES.filter((type) => isPersonClaimType(type) === (kind === 'CANDIDATE'));
 
-const squash = (text: string): string => text.replace(/\s+/g, ' ').trim();
+/** The words a subject may use. Anything else is not something a lookup is made about. */
+export const SUBJECT_KEYS = [
+  'company',
+  'company_number',
+  'address',
+  'country',
+  'domain',
+  'email',
+  'person',
+  'handle',
+  'amount',
+  'payee',
+  'employer',
+  'role',
+  'period',
+  'repo',
+  'account',
+  'referee',
+] as const;
+/** The one value a graph may infer instead of copying: a two-letter country code. */
+const INFERRED: Record<string, RegExp> = { country: /^[A-Z]{2}$/ };
+
+/** Composed the way intake composes the document, with runs of white space as one space. */
+const squash = (text: string): string => text.normalize('NFKC').replace(/\s+/g, ' ').trim();
+/** For comparing only: typographic quotes as plain ones. One character for one, so positions stay the same. */
+const plainQuotes = (text: string): string =>
+  text.replace(/[\u2018\u2019\u201b\u2032]/g, "'").replace(/[\u201c\u201d\u2033]/g, '"');
 
 export type ClaimExtraction =
   | {
       ok: true;
       claims: ExtractedClaim[];
       /** How many claims of the answer were not kept, by reason. */
-      dropped: { unknownType: number; typeNotAllowed: number; spanNotInDocument: number; duplicate: number };
+      dropped: {
+        unknownType: number;
+        typeNotAllowed: number;
+        spanNotInDocument: number;
+        /** A subject key outside the list, or a subject value that the document does not contain. */
+        subjectNotInDocument: number;
+        duplicate: number;
+      };
       requestId: string | null;
       cached: boolean;
+      stored: boolean;
     }
   | { ok: false; code: GraphRunFailureCode; requestId: string | null };
 
 /**
  * Asks graph 1 for the checkable statements in a document, then keeps only what the code can stand behind:
  * a type from the fixed list that fits the kind of document, and a span that is in the document word for word
- * (line breaks and runs of spaces aside). The graph proposes claims; it cannot return a verdict.
+ * (line breaks and runs of spaces aside), and a subject made of words the document itself contains. A document
+ * cannot make the graph point a claim at a company it never names. The graph proposes claims; it cannot return a
+ * verdict.
  */
 export async function extractClaims(options: {
   client: GraphClient;
@@ -79,19 +115,35 @@ export async function extractClaims(options: {
   if (!run.ok) return run;
 
   const document = squash(options.text);
-  const dropped = { unknownType: 0, typeNotAllowed: 0, spanNotInDocument: 0, duplicate: 0 };
+  const comparable = plainQuotes(document);
+  const lower = comparable.toLowerCase();
+  const dropped = { unknownType: 0, typeNotAllowed: 0, spanNotInDocument: 0, subjectNotInDocument: 0, duplicate: 0 };
   const seen = new Set<string>();
   const claims: ExtractedClaim[] = [];
   for (const claim of run.output.claims) {
-    const textSpan = squash(claim.text_span);
+    const span = plainQuotes(squash(claim.text_span));
+    const at = span.length < 3 ? -1 : comparable.indexOf(span);
+    const subject = Object.fromEntries(
+      Object.entries(claim.subject)
+        .map(([key, value]): [string, string] => [key, squash(value)])
+        .sort(([a], [b]) => (a < b ? -1 : 1)),
+    );
+    const subjectHolds = Object.entries(subject).every(
+      ([key, value]) =>
+        (SUBJECT_KEYS as readonly string[]).includes(key) &&
+        (INFERRED[key]?.test(value) || (value.length >= 2 && lower.includes(plainQuotes(value).toLowerCase()))),
+    );
+    const identity = `${claim.type}\n${span}\n${JSON.stringify(subject)}`;
     if (!isClaimType(claim.type)) dropped.unknownType += 1;
     else if (!allowed.includes(claim.type)) dropped.typeNotAllowed += 1;
-    else if (textSpan.length < 3 || !document.includes(textSpan)) dropped.spanNotInDocument += 1;
-    else if (seen.has(`${claim.type}\n${textSpan}`)) dropped.duplicate += 1;
+    else if (at === -1) dropped.spanNotInDocument += 1;
+    else if (!subjectHolds) dropped.subjectNotInDocument += 1;
+    else if (seen.has(identity)) dropped.duplicate += 1;
     else {
-      seen.add(`${claim.type}\n${textSpan}`);
-      claims.push({ type: claim.type, subject: { ...claim.subject }, textSpan });
+      seen.add(identity);
+      // The span is kept as the document has it, not as the graph typed it.
+      claims.push({ type: claim.type, subject, textSpan: document.slice(at, at + span.length) });
     }
   }
-  return { ok: true, claims, dropped, requestId: run.requestId, cached: run.cached };
+  return { ok: true, claims, dropped, requestId: run.requestId, cached: run.cached, stored: run.stored };
 }

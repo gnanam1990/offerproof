@@ -4,5 +4,5 @@ Find statements that a third-party record could confirm or deny. Ignore opinions
 
 [SCRIPT step]
 Return JSON only, matching the output schema.
-For each statement return: "type" (one value from the allowed list in the input field "claim_types"), "subject" (the named company, person handle, domain, number, period), and "text_span" (the exact words copied from the document, at most 200 characters).
+For each statement return: "type" (one value from the allowed list in the input field "claim_types"), "subject" (an object that names what the statement is about, using only these keys: company, company_number, address, country, domain, email, person, handle, amount, payee, employer, role, period, repo, account, referee; copy every value from the document exactly as written; only "country" may be a two-letter code you infer), and "text_span" (the exact words copied from the document, at most 200 characters).
 Do not judge whether a statement is true. Do not add statements that are not in the document. If nothing is checkable return an empty list.
