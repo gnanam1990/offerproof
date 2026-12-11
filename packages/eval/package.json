@@ -1,0 +1,10 @@
+{
+  "name": "@offerproof/eval",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Labelled sample set and scoring.",
+  "exports": {
+    ".": "./src/index.ts"
+  }
+}

@@ -1,0 +1,38 @@
+{
+  "files": [],
+  "references": [
+    {
+      "path": "packages/core"
+    },
+    {
+      "path": "packages/db"
+    },
+    {
+      "path": "packages/serv"
+    },
+    {
+      "path": "packages/sources"
+    },
+    {
+      "path": "packages/intake"
+    },
+    {
+      "path": "packages/card"
+    },
+    {
+      "path": "packages/eval"
+    },
+    {
+      "path": "apps/api"
+    },
+    {
+      "path": "apps/web"
+    },
+    {
+      "path": "apps/broker"
+    },
+    {
+      "path": "tests"
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "name": "@offerproof/serv",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "SERV Graph client, schemas and cache.",
+  "exports": {
+    ".": "./src/index.ts"
+  }
+}
