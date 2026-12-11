@@ -9,7 +9,7 @@ describe('the key file', () => {
   test('is read when only its owner can read it', () => {
     expect(readServKey(keyFile()).reveal()).toBe(KEY_TEXT);
   });
-  test.each([0o640, 0o604, 0o644, 0o660])('is refused at mode %o', (mode) => {
+  test.each([0o640, 0o604, 0o644, 0o660, 0o620, 0o602, 0o610, 0o601])('is refused at mode %o', (mode) => {
     const file = keyFile(KEY_TEXT, mode);
     expect(() => readServKey(file)).toThrow(/0600/);
   });
@@ -134,6 +134,75 @@ describe('a graph call', () => {
     });
     expect(hanging.sent).toHaveLength(0);
     expect(await slow.call(GRAPH, {})).toMatchObject({ ok: false, code: 'TIMEOUT' });
+  });
+
+  test('a body that stops arriving ends at the timeout, whatever the transport does with the signal', async () => {
+    const stalled = new Response(
+      new ReadableStream<Uint8Array>({ start: (c) => c.enqueue(new TextEncoder().encode('{"id":')) }),
+      {
+        status: 200,
+      },
+    );
+    const slow = createGraphClient({ key: readServKey(keyFile()), timeoutMs: 30, fetch: async () => stalled });
+    const started = performance.now();
+    expect(await slow.call(GRAPH, {})).toMatchObject({ ok: false, code: 'TIMEOUT' });
+    expect(performance.now() - started).toBeLessThan(2000);
+  });
+
+  test('fields the client does not need cannot make a completed answer unreadable', async () => {
+    const answers = [
+      { id: 'x'.repeat(300), status: 'completed', output: null, output_text: 'ok' },
+      { id: 12, status: 'completed', output_text: 'ok' },
+      {
+        status: 'completed',
+        output_text: '',
+        output: [{ type: 'message', content: [{ type: 'output_text', text: 'ok' }] }],
+      },
+      {
+        status: 'completed',
+        output: [
+          ...Array.from({ length: 80 }, () => ({ type: 'reasoning' })),
+          { type: 'message', content: [{ type: 'output_text', text: 'ok' }] },
+        ],
+      },
+      {
+        status: 'completed',
+        output: [
+          { type: 'message', content: 'plain' },
+          null,
+          7,
+          { type: 'message', content: [null, { type: 'output_text', text: 'ok' }] },
+        ],
+      },
+    ];
+    for (const answer of answers) {
+      const { client: c } = client([new Response(JSON.stringify(answer), { status: 200 })]);
+      expect(await c.call(GRAPH, {}), JSON.stringify(answer).slice(0, 60)).toMatchObject({ ok: true, text: 'ok' });
+    }
+  });
+
+  test('a transport that answers with something that is not a response, and an input that is not JSON, are failures', async () => {
+    const odd = createGraphClient({
+      key: readServKey(keyFile()),
+      fetch: async () => ({ status: 200 }) as unknown as Response,
+    });
+    expect(await odd.call(GRAPH, {})).toMatchObject({ ok: false, code: 'NETWORK_ERROR' });
+    const { client: c, sent } = client([completed({ claims: [] })]);
+    expect(await c.call(GRAPH, { n: 10n })).toMatchObject({ ok: false, code: 'BAD_REQUEST' });
+    expect(sent).toHaveLength(0);
+    await c.call(GRAPH, undefined);
+    expect(sent[0]?.body).toEqual({ model: GRAPH, instructions: 'null' });
+  });
+
+  test('a server that sends the key back does not get it into the result', async () => {
+    const { client: c } = client([
+      completed(`your key is ${KEY_TEXT}`, 'req-1'),
+      completed({ claims: [] }, `id-${KEY_TEXT}`),
+    ]);
+    const echoed = await c.call(GRAPH, {});
+    expect(echoed).toMatchObject({ ok: false, code: 'RESPONSE_INVALID' });
+    const inHeader = await c.call(GRAPH, {});
+    expect(JSON.stringify([echoed, inHeader])).not.toContain(KEY_TEXT);
   });
 
   test('an answer larger than the limit is refused', async () => {
