@@ -172,6 +172,19 @@ describe('what a run costs when things go wrong around it', () => {
     expect(first).toMatchObject({ ok: true, output: { answer: 4 }, requestId: 'req-1' });
   });
 
+  test('two cases at once with the same input make two calls and get their own answers', async () => {
+    const later = (answer: number, id: string) => () =>
+      new Promise<Response>((resolve) => setTimeout(() => resolve(completed({ answer }, id)), 20));
+    const { run, sent } = setup([later(1, 'req-1'), later(2, 'req-2'), later(3, 'req-3')]);
+    const results = await Promise.all([
+      run({ a: 1 }, GRAPH, 'case-1'),
+      run({ a: 1 }, GRAPH, 'case-2'),
+      run({ a: 1 }, GRAPH, null),
+    ]);
+    expect(sent).toHaveLength(3);
+    expect(results.map((r) => r.requestId)).toEqual(['req-1', 'req-2', 'req-3']);
+  });
+
   test('a paid answer is returned even when it cannot be put on record', async () => {
     const { run, sent, store } = setup([completed({ answer: 4 }, 'req-1')]);
     store.record = () => {

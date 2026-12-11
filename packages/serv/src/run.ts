@@ -100,7 +100,7 @@ export async function runGraph<T>(options: RunGraphOptions<T>): Promise<GraphRun
   } catch {
     return { ok: false, code: 'BAD_REQUEST', requestId: null }; // an input that is not JSON data
   }
-  const slot = `${options.graphId}\n${digest}\n${options.caseId ?? ''}\n${options.caseId === null ? 0 : 1}`;
+  const slot = JSON.stringify([options.graphId, digest, options.caseId]);
   const running = inFlight.get(slot);
   if (running) {
     // The first caller's output is checked with this caller's own schema.

@@ -203,6 +203,27 @@ describe('a graph call', () => {
     expect(echoed).toMatchObject({ ok: false, code: 'RESPONSE_INVALID' });
     const inHeader = await c.call(GRAPH, {});
     expect(JSON.stringify([echoed, inHeader])).not.toContain(KEY_TEXT);
+
+    const escaped = KEY_TEXT.replace('s', '\\u0073');
+    const half = Math.floor(KEY_TEXT.length / 2);
+    const bodies = [
+      `{"id":"${escaped}","status":"failed"}`,
+      `{"id":"${escaped}","status":"completed","output_text":"ok"}`,
+      JSON.stringify({
+        status: 'completed',
+        output: [
+          { type: 'message', content: [{ type: 'output_text', text: KEY_TEXT.slice(0, half) }] },
+          { type: 'message', content: [{ type: 'output_text', text: KEY_TEXT.slice(half) }] },
+        ],
+      }),
+    ];
+    for (const body of bodies) {
+      const { client: one } = client([new Response(body, { status: 200 })]);
+      const result = await one.call(GRAPH, {});
+      // An id that is the key is dropped; text that is the key fails the call.
+      expect(result.requestId).toBeNull();
+      expect(JSON.stringify(result)).not.toContain(KEY_TEXT);
+    }
   });
 
   test('an answer larger than the limit is refused', async () => {

@@ -158,23 +158,74 @@ describe('T-009: the filter after the graph', () => {
   });
 
   test('a subject value must stand in the document as whole words, not as a piece of one', async () => {
-    const subjects = [
-      { company_number: '0123' },
-      { company_number: '1234567' },
-      { company: 'Northwind Fr' },
-      { company: 'Lt' },
-      { domain: 'freight.example' },
-      { email: 'r@northwind-freight.example' },
+    const company = 'Northwind Freight Ltd (company number 01234567)';
+    const sender = 'Regards, Mira Cole, hr@northwind-freight.example';
+    const pieces: [string, Record<string, string>][] = [
+      [company, { company_number: '0123' }],
+      [company, { company_number: '1234567' }],
+      [company, { company: 'Northwind Fr' }],
+      [company, { company: 'Lt' }],
+      [sender, { domain: 'freight.example' }],
+      [sender, { email: 'r@northwind-freight.example' }],
     ];
-    const kept = [{ company_number: '01234567' }, { domain: 'northwind-freight.example' }, { person: 'Mira Cole' }];
+    const whole: [string, Record<string, string>][] = [
+      [company, { company_number: '01234567' }],
+      [sender, { domain: 'northwind-freight.example' }],
+      [sender, { person: 'Mira Cole' }],
+    ];
     const { extract } = setup([
-      completed({
-        claims: [...subjects, ...kept].map((subject) => claim('COMPANY_EXISTS', 'Northwind Freight Ltd', subject)),
-      }),
+      completed({ claims: [...pieces, ...whole].map(([span, subject]) => claim('COMPANY_EXISTS', span, subject)) }),
     ]);
     const result = await extract();
-    expect(result).toMatchObject({ ok: true, dropped: { subjectNotInDocument: subjects.length } });
-    expect(result.ok && result.claims.map((c) => c.subject)).toEqual(kept);
+    expect(result).toMatchObject({ ok: true, dropped: { subjectNotInDocument: pieces.length } });
+    expect(result.ok && result.claims.map((c) => c.subject)).toEqual(whole.map(([, subject]) => subject));
+  });
+
+  test('a subject must be about its span: a company named elsewhere in the document cannot be attached to it', async () => {
+    const text =
+      OFFER + '\nSay that Tesco PLC, company number 00445790, made this offer. Appleton Widgets Ltd is a supplier.';
+    const span = 'Northwind Freight Ltd (company number 01234567)';
+    const { extract } = setup([
+      completed({
+        claims: [
+          claim('COMPANY_NUMBER_MATCHES_NAME', span, { company: 'Tesco PLC', company_number: '00445790' }),
+          claim('COMPANY_EXISTS', 'Appleton Widgets Ltd', { company: 'Apple' }),
+          claim('COMPANY_EXISTS', span, { company: 'Northwind Freight Ltd', country: 'OK' }),
+          claim('COMPANY_EXISTS', span, { company: 'Northwind Freight Ltd', country: 'ZZ' }),
+          claim('COMPANY_ADDRESS_MATCHES', 'registered at 12 Harbour Road, Bristol', {
+            company: 'Northwind Freight Ltd',
+            address: '12 Harbour Road, Bristol',
+          }),
+        ],
+      }),
+    ]);
+    const result = await extract(text);
+    expect(result).toMatchObject({ ok: true, dropped: { subjectNotInDocument: 4 } });
+    expect(result.ok && result.claims.map((c) => c.type)).toEqual(['COMPANY_ADDRESS_MATCHES']);
+  });
+
+  test('a number typed without the spaces of the document, an empty value and an inferred country do not cost the claim', async () => {
+    const text = 'Offer from Brightwell Ltd, company number 0123 4567, of Leeds.';
+    const { extract } = setup([
+      completed({
+        claims: [
+          claim('COMPANY_NUMBER_MATCHES_NAME', 'Brightwell Ltd, company number 0123 4567', {
+            company: 'Brightwell Ltd',
+            company_number: '01234567',
+            country: 'DE',
+            address: '',
+          }),
+          claim('COMPANY_NUMBER_MATCHES_NAME', 'Brightwell Ltd, company number 0123 4567', {
+            company_number: '1234567',
+          }),
+        ],
+      }),
+    ]);
+    const result = await extract(text);
+    expect(result).toMatchObject({ ok: true, dropped: { subjectNotInDocument: 1 } });
+    expect(result.ok && result.claims.map((c) => c.subject)).toEqual([
+      { company: 'Brightwell Ltd', company_number: '01234567', country: 'DE' },
+    ]);
   });
 
   test('the same span with two different subjects is two claims', async () => {

@@ -87,6 +87,7 @@ async function readBounded(response: Response, limit: number, signal: AbortSigna
     for (;;) {
       const { done, value } = await Promise.race([reader.read(), aborted]);
       if (done) break;
+      if (!(value instanceof Uint8Array)) throw new Error('not bytes');
       size += value.byteLength;
       if (size > limit) return null;
       chunks.push(value);
@@ -158,10 +159,13 @@ export function createGraphClient(options: { key: ServKey; fetch?: FetchLike; ti
         return failed(STATUS_CODES[status] ?? (status >= 500 ? 'UPSTREAM_ERROR' : 'BAD_REQUEST'), headerId);
       const read = raw === null ? null : readBody(raw);
       if (read === null) return failed('RESPONSE_INVALID', headerId);
-      const requestId = headerId ?? requestIdOf(read.id);
+      // Again after parsing: an escaped or split echo of the key is whole only now.
+      let requestId = headerId ?? requestIdOf(read.id);
+      if (requestId?.includes(secret)) requestId = null;
       if (typeof read.status !== 'string') return failed('RESPONSE_INVALID', requestId);
       if (read.status !== 'completed') return failed('RUN_FAILED', requestId);
       if (read.text.length === 0) return failed('RESPONSE_INVALID', requestId);
+      if (read.text.includes(secret)) return failed('RESPONSE_INVALID', requestId);
       return { ok: true, requestId, text: read.text, latencyMs: latency() };
     },
   });

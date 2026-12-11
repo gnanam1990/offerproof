@@ -52,8 +52,18 @@ export const SUBJECT_KEYS = [
   'account',
   'referee',
 ] as const;
-/** The one value a graph may infer instead of copying: a two-letter country code. */
-const INFERRED: Record<string, RegExp> = { country: /^[A-Z]{2}$/ };
+/** The one value a graph may infer instead of copying: a two-letter country code that exists. */
+const REGIONS = new Intl.DisplayNames(['en'], { type: 'region', fallback: 'none' });
+const isCountryCode = (value: string): boolean => {
+  try {
+    return /^[A-Z]{2}$/.test(value) && value !== 'ZZ' && REGIONS.of(value) !== undefined;
+  } catch {
+    return false;
+  }
+};
+/** Keys whose value is a number or an amount: compared by their letters and digits, so "0123 4567" is "01234567". */
+const COMPACT_KEYS = new Set(['company_number', 'account']);
+const compact = (text: string): string => text.replace(/[^\p{L}\p{N}]+/gu, '');
 
 /** Composed the way intake composes the document, with runs of white space as one space. */
 const squash = (text: string): string => text.normalize('NFKC').replace(/\s+/g, ' ').trim();
@@ -139,16 +149,38 @@ export async function extractClaims(options: {
   for (const claim of run.output.claims) {
     const span = plainQuotes(squash(claim.text_span));
     const at = span.length < 3 ? -1 : comparable.indexOf(span);
+    // An empty value says nothing and is left out; it does not cost the claim.
     const subject = Object.fromEntries(
       Object.entries(claim.subject)
         .map(([key, value]): [string, string] => [key, squash(value)])
+        .filter(([, value]) => value.length > 0)
         .sort(([a], [b]) => (a < b ? -1 : 1)),
     );
-    const subjectHolds = Object.entries(subject).every(
-      ([key, value]) =>
-        (SUBJECT_KEYS as readonly string[]).includes(key) &&
-        (INFERRED[key]?.test(value) || (value.length >= 3 && standsIn(lower, plainQuotes(value).toLowerCase()))),
-    );
+    const found = (text: string, key: string, value: string): boolean => {
+      const wanted = plainQuotes(value).toLowerCase();
+      if (COMPACT_KEYS.has(key)) {
+        // Every run of the text's number-like words is tried, joined: "0123 4567" holds "01234567".
+        const digits = compact(wanted);
+        return (
+          digits.length >= 3 &&
+          (text.match(/[\p{L}\p{N}]+(?:[ ./-][\p{L}\p{N}]+){0,7}/gu) ?? []).some((run) => {
+            const words = run.split(/[ ./-]/);
+            for (let from = 0; from < words.length; from += 1)
+              for (let to = from + 1; to <= words.length; to += 1)
+                if (words.slice(from, to).join('') === digits) return true;
+            return false;
+          })
+        );
+      }
+      return wanted.length >= 3 && standsIn(text, wanted);
+    };
+    const located = Object.entries(subject).filter(([key, value]) => !(key === 'country' && isCountryCode(value)));
+    const spanLower = span.toLowerCase();
+    const subjectHolds =
+      Object.keys(subject).every((key) => (SUBJECT_KEYS as readonly string[]).includes(key)) &&
+      located.every(([key, value]) => found(lower, key, value)) &&
+      // The subject is about what the span says: at least one of its values is in the span itself.
+      (located.length === 0 || located.some(([key, value]) => found(spanLower, key, value)));
     const identity = `${claim.type}\n${span}\n${JSON.stringify(subject)}`;
     if (!isClaimType(claim.type)) dropped.unknownType += 1;
     else if (!allowed.includes(claim.type)) dropped.typeNotAllowed += 1;
