@@ -106,7 +106,7 @@ function readDocx(bytes: Uint8Array): string {
 
 /**
  * Stops reading once a document has more raw text than the limit allows. A text whose words fit is refused here
- * only when about three quarters of it is blank space.
+ * only when blank space takes it past that limit.
  */
 function guardLength(text: string | number): void {
   if ((typeof text === 'number' ? text : text.length) > RAW_TEXT_LIMIT)

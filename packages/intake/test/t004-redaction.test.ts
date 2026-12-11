@@ -437,3 +437,35 @@ describe('cases found by automated review', () => {
     );
   });
 });
+
+// Follow-ups from the last two review rounds before M02 was merged.
+describe('follow-ups after the merge review', () => {
+  test('a word shaped like the start of an IBAN does not hide the IBAN after it', () => {
+    expect(redact('Joining bonus for FY26\nIBAN GB29 NWBK 6016 1331 9268 19').text).toBe(
+      'Joining bonus for FY26\nIBAN [REDACTED:IBAN]',
+    );
+    expect(redact('Grade IC04 IBAN DE89370400440532013000').text).toBe('Grade IC04 IBAN [REDACTED:IBAN]');
+    expect(redact('IBAN ES91 2100 0418 4502 0005 1332\nIBAN GB29 NWBK 6016 1331 9268 19').text).toBe(
+      'IBAN [REDACTED:IBAN]\nIBAN [REDACTED:IBAN]',
+    );
+  });
+  test('a labelled card is taken when a security code or an expiry follows it', () => {
+    expect(redact('card 4000 0000 0000 0200 123').text).not.toContain('0200');
+    expect(redact('Card number: 4000 0000 0000 0200\n12/27\n123').text).not.toContain('4000');
+  });
+  test('an amount on the line under an account number is kept', () => {
+    expect(redact('Account: 1234 5678\n125,000 per annum').text).toBe(
+      'Account: [REDACTED:BANK_ACCOUNT]\n125,000 per annum',
+    );
+  });
+  test('a column of amounts under a grouped number loses one line at most', () => {
+    expect(redact('Account: 123 456 789\n100\n200\n300\n400\nTotal').text).toBe(
+      'Account: [REDACTED:BANK_ACCOUNT]\n200\n300\n400\nTotal',
+    );
+  });
+  test('a year row under a numbered label with the dash on the next line is treated like the same-line form', () => {
+    expect(redact('Account number :\n- 2019 2020 2021 2022').text).toBe(
+      redact('Account number : - 2019 2020 2021 2022').text.replace(' : - ', ' :\n- '),
+    );
+  });
+});
