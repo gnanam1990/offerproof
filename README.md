@@ -6,7 +6,7 @@ Built for the Kite x SERV Builder Rewards (December 2026 to February 2027).
 
 ## Status
 
-This repository is at its first step. There is no product behaviour yet.
+The data model, the three state machines and the database rules exist and are tested. Nothing a user can run yet.
 
 |                      |                                                                                                                                                                                                                              |
 | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

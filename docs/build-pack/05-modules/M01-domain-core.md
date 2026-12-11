@@ -1,6 +1,6 @@
 # M01: Domain types, state machines, database
 
-Status: SPECIFICATION_ONLY.
+Status: IMPLEMENTED_LOCAL_PASS (tests only).
 Depends on: M00.
 
 ## Goal
@@ -9,7 +9,7 @@ The data model and the three state machines exist as pure code with full table t
 ## Work
 - `packages/core`: types for Case, Claim, Plan, Lookup, Evidence, Verdict, Consent; the fixed claim-type list
 - `next(state, event)` for case, lookup and claim
-- `packages/db`: Drizzle schema and migrations for every table in the design; repositories with no business logic
+- `packages/db`: SQL migrations (node:sqlite) for every table in the design; repositories with no business logic
 - Database constraint: a lookup row for a person-related claim type cannot be inserted without a live consent row
 
 ## Tests to write first

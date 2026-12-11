@@ -43,7 +43,11 @@ importers:
 
   packages/core: {}
 
-  packages/db: {}
+  packages/db:
+    dependencies:
+      '@offerproof/core':
+        specifier: workspace:*
+        version: link:../core
 
   packages/eval: {}
 

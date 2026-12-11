@@ -6,5 +6,8 @@
   "description": "Database schema, migrations and repositories.",
   "exports": {
     ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@offerproof/core": "workspace:*"
   }
 }
